@@ -11,6 +11,10 @@ using UnityEngine.UI;
 //        Počas stavby okno ukazuje odpočet, priebeh a tlačidlo "DOKONČIŤ [drahokam] N" (okamžite hotové).
 // Dizajn je rovnaký ako panel Mince / Energia hore (ResourceHud): tmavé drevo so zlatým okrajom.
 // Celé UI sa vytvára v kóde, v scéne netreba nič nastavovať.
+//
+// FR-23 Potvrdenie alebo odloženie vylepšenia: VYLEPŠIŤ TERAZ / NESKÔR.
+// NESKÔR (aj Esc) zavrie ponuku bez straty postupu – nič sa neminie, úroveň ostane a hra si
+// ponuku zapamätá. Pri ďalšom otvorení tej istej budovy okno pripomenie odložené vylepšenie.
 public class UpgradePopup : MonoBehaviour
 {
     // Údaje, ktoré okno zobrazí (pripravuje ich BuildingUpgradeManager).
@@ -91,6 +95,43 @@ public class UpgradePopup : MonoBehaviour
     RectTransform progressFill;
     int shownSpeedUpCost = -1;
     int languageRevision = -1;
+
+    // ---------- FR-23: odložené vylepšenia ----------
+    // názov budovy -> úroveň, na ktorej hráč zvolil NESKÔR. Statické, aby to platilo pre každé okno
+    // (hotel, bar, bazén...). Pri štarte hry sa vyčistí (projekt má vypnutý Domain Reload).
+    static readonly System.Collections.Generic.Dictionary<string, int> postponed =
+        new System.Collections.Generic.Dictionary<string, int>();
+    Text closeText;
+    Text toast;
+    float toastTimer;
+
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+    static void ResetPostponed() { postponed.Clear(); }
+
+    /// <summary>FR-23: či hráč toto vylepšenie budovy odložil (a odvtedy sa úroveň nezmenila).</summary>
+    public static bool IsPostponed(string buildingName, int level)
+    {
+        return buildingName != null && postponed.TryGetValue(buildingName, out int l) && l == level;
+    }
+
+    // FR-23: text z prekladovej tabuľky; ak tam kľúč (zatiaľ) nie je, použije sa SK / EN text z kódu.
+    static string L(string key, string sk, string en, params object[] args)
+    {
+        string fallback = IsEnglish() ? en : sk;
+        if (args != null && args.Length > 0) fallback = string.Format(fallback, args);
+        return GameText.GetOr(key, fallback, args);
+    }
+
+    static bool IsEnglish()
+    {
+        var init = UnityEngine.Localization.Settings.LocalizationSettings.InitializationOperation;
+        if (init.IsValid() && init.IsDone)
+        {
+            var locale = UnityEngine.Localization.Settings.LocalizationSettings.SelectedLocale;
+            if (locale != null) return locale.Identifier.Code.StartsWith("en");
+        }
+        return PlayerPrefs.GetString(GameText.PreferenceKey, "sk") == "en";
+    }
 
     // Fialové tlačidlo s drahokamom: [prefix] [ikonka] [číslo]
     class GemButton
@@ -195,7 +236,10 @@ public class UpgradePopup : MonoBehaviour
             GameTextView.Set(nextLevel, () => GameText.Get("level", data.level + 1));
             GameTextView.Set(nextCaption, () => GameText.Get(data.isNew ? "after_build" : "after_upgrade"));
             GameTextView.Set(costLabel, () => GameText.Get(data.isNew ? "build_cost_time" : "upgrade_cost_time"));
-            GameTextView.Set(upgradeText, () => GameText.Get(data.isNew ? "build" : "upgrade"));
+            // FR-23: VYLEPŠIŤ TERAZ / POSTAVIŤ TERAZ (pri 3 tlačidlách menšie písmo, aby sa zmestilo)
+            GameTextView.Set(upgradeText, () => data.isNew ? L("build_now", "POSTAVIŤ TERAZ", "BUILD NOW")
+                                                         : L("upgrade_now", "VYLEPŠIŤ TERAZ", "UPGRADE NOW"));
+            upgradeText.fontSize = gemsOffered ? 20 : 26;
             coinRow.value.text = Format(data.coinCost);
             energyRow.value.text = Format(data.energyCost);
             GameTextView.Set(timeRow.value, () => data.buildSeconds > 0 ? BuildTimers.FormatDuration(data.buildSeconds) : GameText.Get("instant"));
@@ -220,6 +264,13 @@ public class UpgradePopup : MonoBehaviour
                 closeRect.sizeDelta = new Vector2(WideButton, ButtonHeight);
             }
         }
+
+        // FR-23: pri ponuke je druhé tlačidlo NESKÔR, pri odpočte stavby a MAX úrovni ostáva ZAVRIEŤ.
+        if (offer) GameTextView.Set(closeText, () => L("later", "NESKÔR", "LATER"));
+        else GameTextView.Set(closeText, () => GameText.Get("close"));
+        if (data.nameNominative != null && postponed.TryGetValue(data.nameNominative, out int postponedLevel) &&
+            (postponedLevel != data.level || !offer))
+            postponed.Remove(data.nameNominative);   // medzitým sa budova vylepšila alebo sa práve stavia
 
         root.SetActive(true);
         openAnim = 1f;
@@ -295,6 +346,14 @@ public class UpgradePopup : MonoBehaviour
         else if (!energyOk)
             message = GameText.Get("missing_energy_amount", Format(info.energyCost - energy));
 
+        // FR-23: pripomenutie odloženého vylepšenia (len ak nie je dôležitejšia správa)
+        if (message.Length == 0 && IsPostponed(info.nameNominative, info.level))
+        {
+            message = L("upgrade_postponed_note", "Toto vylepšenie si odložil – cena aj postup ostali rovnaké",
+                        "You postponed this upgrade – the price and your progress stay the same");
+            hint = true;
+        }
+
         note.text = message;
         note.color = blocked || hint ? TitleColor : ShortColor;   // podmienka / rada = zlatá, nedostatok = červená
         note.gameObject.SetActive(message.Length > 0);
@@ -367,13 +426,53 @@ public class UpgradePopup : MonoBehaviour
 
     void OnUpgradeClicked()
     {
+        string name = info.nameNominative;
         onUpgrade?.Invoke();
+        ForgetPostponedIfClosed(name);
     }
 
     void OnGemClicked()
     {
+        string name = info.nameNominative;
         if (info.IsBuilding) onSpeedUp?.Invoke();
         else onUpgradeGems?.Invoke();
+        ForgetPostponedIfClosed(name);
+    }
+
+    // FR-23: okno sa po úspešnom vylepšení zavrie -> ponuka už nie je odložená
+    void ForgetPostponedIfClosed(string name)
+    {
+        if (!IsOpen && name != null) postponed.Remove(name);
+    }
+
+    // FR-23: NESKÔR – zavrie okno bez akejkoľvek zmeny (nič sa neminie, úroveň ostáva).
+    void OnLaterClicked()
+    {
+        if (!IsOpen) return;
+        bool offer = !info.IsMax && !info.IsBuilding;
+        string name = info.nameNominative;
+        bool isNew = info.isNew;
+        int level = info.level;
+        Close();
+
+        if (!offer || name == null) return;
+        postponed[name] = level;
+        ShowToast(isNew
+            ? L("build_postponed_toast", "Stavba odložená – nič si nestratil, môžeš sa k nej kedykoľvek vrátiť",
+                "Construction postponed – you lost nothing, come back to it any time")
+            : L("upgrade_postponed_toast", "Vylepšenie odložené – nič si nestratil, môžeš sa k nemu kedykoľvek vrátiť",
+                "Upgrade postponed – you lost nothing, come back to it any time"));
+    }
+
+    void ShowToast(string text)
+    {
+        if (toast == null) return;
+        toast.text = text;
+        var c = toast.color;
+        c.a = 1f;
+        toast.color = c;
+        toast.gameObject.SetActive(true);
+        toastTimer = 3f;
     }
 
     void OnDestroy()
@@ -384,6 +483,15 @@ public class UpgradePopup : MonoBehaviour
 
     void Update()
     {
+        if (toastTimer > 0f)   // FR-23: krátka správa po NESKÔR (aj keď je okno už zavreté)
+        {
+            toastTimer -= Time.unscaledDeltaTime;
+            var c = toast.color;
+            c.a = Mathf.Clamp01(toastTimer / 0.5f);
+            toast.color = c;
+            if (toastTimer <= 0f) toast.gameObject.SetActive(false);
+        }
+
         if (!IsOpen) return;
 
         if (openAnim > 0f)
@@ -398,7 +506,7 @@ public class UpgradePopup : MonoBehaviour
         if (languageRevision != GameText.Revision) { languageRevision = GameText.Revision; Refresh(); }
         if (info.IsBuilding) UpdateBuilding();
 
-        if (EscapePressed()) Close();
+        if (EscapePressed()) OnLaterClicked();   // FR-23: Esc = NESKÔR (pri odpočte / MAX len zavrie)
     }
 
     static bool EscapePressed()
@@ -533,9 +641,22 @@ public class UpgradePopup : MonoBehaviour
         upgradeButton.onClick.AddListener(OnUpgradeClicked);
 
         closeButton = CreateButton(panel, "CloseButton", "close", Sprites.WoodButton, new Vector2(145f, ButtonY),
-            new Color(0.1f, 0.06f, 0.03f, 1f), out _, out _);
+            new Color(0.1f, 0.06f, 0.03f, 1f), out _, out closeText);
         closeRect = (RectTransform)closeButton.transform;
-        closeButton.onClick.AddListener(Close);
+        closeButton.onClick.AddListener(OnLaterClicked);   // FR-23: NESKÔR / ZAVRIEŤ
+
+        // FR-23: správa po odložení – mimo stmaveného okna, dole v strede obrazovky
+        var toastGo = CreateUi("LaterToast", transform);
+        var toastRect = (RectTransform)toastGo.transform;
+        toastRect.anchorMin = toastRect.anchorMax = new Vector2(0.5f, 0f);
+        toastRect.pivot = new Vector2(0.5f, 0.5f);
+        toastRect.anchoredPosition = new Vector2(0f, 190f);
+        toastRect.sizeDelta = new Vector2(1300f, 40f);
+        toast = toastGo.AddComponent<Text>();
+        SetupText(toast, 24, TitleColor, TextAnchor.MiddleCenter);
+        toast.fontStyle = FontStyle.Bold;
+        AddOutline(toastGo, 2f);
+        toastGo.SetActive(false);
 
         gemButton = CreateGemButton(panel);
         gemButton.button.onClick.AddListener(OnGemClicked);
