@@ -101,6 +101,14 @@ public class BuildingUpgradeManager : MonoBehaviour
         return "Najprv vylepši Hotel na Level " + targetLevel;
     }
 
+    // Ikonka budovy (H / R / B) nad budovou - napr. aby sa vedľa nej dala zarovnať ikonka personálu.
+    public RectTransform GetIconRect(string label)
+    {
+        foreach (var b in buildings)
+            if (b.instance != null && b.type.label == label) return b.root;
+        return null;
+    }
+
     // Aktuálny objekt budovy v scéne (po upgrade je to nový model). Vráti null, ak sa budova nenašla.
     public GameObject GetBuilding(string label)
     {
@@ -325,7 +333,8 @@ public class BuildingUpgradeManager : MonoBehaviour
             maxLevel = b.type.levels != null ? b.type.levels.Length : 1,
             coinCost = b.coinCost,
             energyCost = b.energyCost,
-            blockedReason = LevelLimitReason(b.type.label, b.level + 2),
+            // Počas vlny sa stavať nedá; inak platí limit úrovne podľa hotela.
+            blockedReason = GuestWaveManager.BuildLockReason() ?? LevelLimitReason(b.type.label, b.level + 2),
             gemCost = BuildTimers.GemPrice(b.coinCost, b.energyCost),
             buildSeconds = BuildTimers.DurationSeconds(b.level + 2),
             construction = b.construction,
@@ -373,6 +382,14 @@ public class BuildingUpgradeManager : MonoBehaviour
         {
             b.punch = 1f;
             Debug.Log(b.type.label + ": už je na maximálnej úrovni (" + (b.level + 1) + ").");
+            return false;
+        }
+
+        string waveLock = GuestWaveManager.BuildLockReason();
+        if (waveLock != null)
+        {
+            b.shake = 1f;
+            Debug.Log(b.type.label + ": " + waveLock);
             return false;
         }
 

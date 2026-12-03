@@ -57,11 +57,12 @@ public partial class GuestWaveManager
                     };
 
                     if (!need.IsCompleted && guestServiceManager != null &&
-                        guestServiceManager.TryGetAssignment(need, out int stars, out float remaining))
+                        guestServiceManager.TryGetAssignment(need, out int stars, out float remaining, out int employeeId))
                     {
                         ns.assigned = true;
                         ns.stars = stars;
                         ns.serviceRemaining = remaining;
+                        ns.employeeId = employeeId;
                     }
 
                     gs.needs.Add(ns);
@@ -94,7 +95,7 @@ public partial class GuestWaveManager
         foreach (var pair in pendingAssignments)
         {
             if (pair.Key == null || pair.Key.IsCompleted) continue;
-            if (guestServiceManager.RestoreAssignment(pair.Key, pair.Value.stars, pair.Value.serviceRemaining))
+            if (guestServiceManager.RestoreAssignment(pair.Key, pair.Value.stars, pair.Value.serviceRemaining, pair.Value.employeeId))
                 restored++;
         }
 

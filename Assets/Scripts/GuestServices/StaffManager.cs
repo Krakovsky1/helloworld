@@ -62,6 +62,10 @@ public class StaffManager : MonoBehaviour
     // Button invokes void methods; the actual purchase logic stays in TryHireStaff().
     public void HireStaffFromButton()
     {
+        // FR-14: personal je po budovach - tlacidlo v HUD otvori panel personalu (najimanie je v nom).
+        if (StaffBuildingButtons.OpenStaffPanel("Hotel"))
+            return;
+
         TryHireStaff();
     }
 
