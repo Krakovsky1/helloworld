@@ -67,6 +67,11 @@ public class BuildingSave
     public int constructionTarget;
     public double constructionDuration;
     public double constructionEndUnix = -1;  // -1 = odpočet ešte nezačal (čakal na čas servera)
+
+    // FR-23: zaplatená cena stavby (vráti sa pri zrušení stavby)
+    public int constructionPaidCoins;
+    public int constructionPaidEnergy;
+    public int constructionPaidGems;
 }
 
 [Serializable]

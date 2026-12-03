@@ -11,6 +11,8 @@ using UnityEngine.UI;
 // FR-29: vylepšenie sa dá zaplatiť aj drahokamami (namiesto mincí) a trvá nejaký čas (BuildTimers).
 // Počas stavby ikonka ukazuje odpočet; klik otvorí okno s možnosťou okamžite dokončiť za drahokamy.
 // Nový model sa objaví až po dokončení stavby.
+// FR-23: prebiehajúcu stavbu sa dá zrušiť (tlačidlo ZRUŠIŤ STAVBU v okne odpočtu) - budova ostane
+//        na pôvodnej úrovni a hráč dostane späť všetko, čo za stavbu zaplatil.
 public class BuildingUpgradeManager : MonoBehaviour
 {
     [Serializable]
@@ -342,7 +344,7 @@ public class BuildingUpgradeManager : MonoBehaviour
 
         if (b.construction != null)
         {
-            popup.Show(info, null, null, () => SpeedUp(b));
+            popup.Show(info, null, null, () => SpeedUp(b), () => CancelUpgrade(b));
             return;
         }
 
@@ -428,7 +430,9 @@ public class BuildingUpgradeManager : MonoBehaviour
         Debug.Log(b.type.label + ": stavba Level " + targetLevel + " začala (" + BuildTimers.FormatDuration(seconds) + ", -" +
                   (withGems ? gemCost + " drahokamov" : b.coinCost + " mincí, -" + b.energyCost + " energie") + ")");
 
-        b.construction = new Construction(targetLevel, seconds);
+        b.construction = withGems
+            ? new Construction(targetLevel, seconds).WithPayment(0, 0, gemCost)
+            : new Construction(targetLevel, seconds).WithPayment(b.coinCost, b.energyCost, 0);
         b.punch = 1f;
         if (b.construction.IsDone) CompleteUpgrade(b);
         SaveManager.RequestSave();   // FR-39: začiatok stavby
@@ -452,6 +456,23 @@ public class BuildingUpgradeManager : MonoBehaviour
 
         Debug.Log(b.type.label + ": stavba urýchlená za " + cost + " drahokamov.");
         CompleteUpgrade(b);
+    }
+
+    // FR-23: Zrušenie prebiehajúcej stavby. Budova ostane na pôvodnej úrovni,
+    // hráč dostane späť zaplatené mince a energiu (alebo drahokamy).
+    void CancelUpgrade(Building b)
+    {
+        var c = b.construction;
+        if (c == null) return;
+
+        b.construction = null;
+        if (popup != null && popup.IsShowing(c)) popup.Close();
+        c.Refund();
+
+        if (b.instance != null) UpdateLabel(b);   // zmaže odpočet pod ikonkou
+        Debug.Log(b.type.label + ": stavba Level " + c.targetLevel + " zrušená, vrátené " + c.paidCoins + " mincí, " +
+                  c.paidEnergy + " energie, " + c.paidGems + " drahokamov.");
+        SaveManager.RequestSave();   // FR-39: zrušenie stavby
     }
 
     // Stavba je hotová: vymení model za ďalšiu úroveň.
@@ -505,6 +526,9 @@ public class BuildingUpgradeManager : MonoBehaviour
                 save.constructionTarget = b.construction.targetLevel;
                 save.constructionDuration = b.construction.duration;
                 save.constructionEndUnix = b.construction.EndUnixForSave;
+                save.constructionPaidCoins = b.construction.paidCoins;
+                save.constructionPaidEnergy = b.construction.paidEnergy;
+                save.constructionPaidGems = b.construction.paidGems;
             }
             into.Add(save);
         }
@@ -524,7 +548,8 @@ public class BuildingUpgradeManager : MonoBehaviour
                 SwapToLevel(b, Mathf.Clamp(s.level - 1, 0, b.type.levels.Length - 1));
                 b.construction = null;
                 if (s.constructionTarget > b.level + 1)
-                    b.construction = new Construction(s.constructionTarget, s.constructionDuration, s.constructionEndUnix);
+                    b.construction = new Construction(s.constructionTarget, s.constructionDuration, s.constructionEndUnix)
+                        .WithPayment(s.constructionPaidCoins, s.constructionPaidEnergy, s.constructionPaidGems);
                 b.shownLabel = null;
                 break;
             }
