@@ -10,7 +10,12 @@ public class GuestServiceManager : MonoBehaviour
     [SerializeField] private float serviceDuration = 15f;
 
     [Header("Obmedzenie poziadaviek")]
+    // Zoznam poziadaviek sa da skrolovat, preto limit predvolene neplati - vsetky poziadavky sa ukazu hned
+    // (cas cakania bezi od vzniku poziadavky, takze skryta poziadavka by hraca zbytocne penalizovala).
+    [SerializeField] private bool limitActiveRequests = false;
     [SerializeField, Range(1, 20)] private int maxActiveRequests = 7;
+
+    private int ActiveRequestLimit => limitActiveRequests ? Mathf.Max(1, maxActiveRequests) : int.MaxValue;
 
     // FR-14: poziadavky Room (izba) obsluhuje personal hotela. Vypnute = izby riesi hotel sam ako predtym.
     [Header("FR-14 Personal po budovach")]
@@ -293,7 +298,7 @@ public class GuestServiceManager : MonoBehaviour
 
         ServiceRequest request = new ServiceRequest(guest, need);
 
-        if (CountUnassignedActiveRequests() < Mathf.Max(1, maxActiveRequests))
+        if (CountUnassignedActiveRequests() < ActiveRequestLimit)
         {
             activeRequests.Add(request);
             Debug.Log("Nova poziadavka: " + need.Type +
@@ -317,7 +322,7 @@ public class GuestServiceManager : MonoBehaviour
     private void PromotePendingRequests()
     {
         bool changed = false;
-        int limit = Mathf.Max(1, maxActiveRequests);
+        int limit = ActiveRequestLimit;
 
         // Standardne doplnenie zoznamu do 7 poziadaviek.
         while (activeRequests.Count < limit && pendingRequests.Count > 0)

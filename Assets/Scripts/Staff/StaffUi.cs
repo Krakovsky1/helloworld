@@ -121,6 +121,23 @@ public static class StaffUi
         text.raycastTarget = false;
     }
 
+    // Text sa zmenší (najviac na minSize), aby sa celý zmestil do svojho obdĺžnika -
+    // anglický aj slovenský text má inú dĺžku. padX/padY = okraj od hrán (rodiča pri roztiahnutom texte).
+    public static void FitText(Text text, int minSize, float padX = 0f, float padY = 0f)
+    {
+        text.horizontalOverflow = HorizontalWrapMode.Wrap;
+        text.verticalOverflow = VerticalWrapMode.Truncate;
+        text.resizeTextMaxSize = text.fontSize;
+        text.resizeTextMinSize = Mathf.Min(minSize, text.fontSize);
+        text.resizeTextForBestFit = true;
+        if (padX != 0f || padY != 0f)
+        {
+            var rect = text.rectTransform;
+            rect.offsetMin += new Vector2(padX, padY);
+            rect.offsetMax -= new Vector2(padX, padY);
+        }
+    }
+
     public static void AddOutline(GameObject target, float distance)
     {
         var outline = target.AddComponent<Outline>();
