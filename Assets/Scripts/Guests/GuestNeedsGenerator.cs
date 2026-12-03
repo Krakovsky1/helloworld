@@ -4,13 +4,14 @@ using UnityEngine;
 [RequireComponent(typeof(GuestNeeds))]
 public class GuestNeedsGenerator : MonoBehaviour
 {
+    // Požiadavky chodia o niečo pomalšie (predtým 20-60 s, VIP 10-25 s).
     [Header("Generation interval - normal guests")]
-    [SerializeField] private float minIntervalSeconds = 20f;
-    [SerializeField] private float maxIntervalSeconds = 60f;
+    [SerializeField] private float minIntervalSeconds = 30f;
+    [SerializeField] private float maxIntervalSeconds = 75f;
 
     [Header("Generation interval - VIP guests")]
-    [SerializeField] private float vipMinIntervalSeconds = 10f;
-    [SerializeField] private float vipMaxIntervalSeconds = 25f;
+    [SerializeField] private float vipMinIntervalSeconds = 15f;
+    [SerializeField] private float vipMaxIntervalSeconds = 35f;
 
     [Header("VIP special needs")]
     [Range(0f, 1f)]
@@ -112,7 +113,8 @@ public class GuestNeedsGenerator : MonoBehaviour
         // VIP má častejšie viacero potrieb naraz.
         // Každá potreba sa pridá samostatne, takže GuestServiceManager
         // vytvorí samostatnú požiadavku pre každú službu.
-        if (IsVipGuest() && Random.value < vipDoubleNeedChance)
+        if (IsVipGuest() && Random.value < vipDoubleNeedChance &&
+            CanBeServed(GuestNeedType.Food) && CanBeServed(GuestNeedType.Drink))
         {
             guestNeeds.AddNeed(GuestNeedType.Food);
             guestNeeds.AddNeed(GuestNeedType.Drink);
@@ -121,9 +123,31 @@ public class GuestNeedsGenerator : MonoBehaviour
             return;
         }
 
-        int randomIndex = Random.Range(0, availableNeeds.Length);
-        GuestNeedType selectedNeed = availableNeeds[randomIndex];
+        // Len potreby, ktoré sa dajú splniť - napr. Relax až keď je postavený bazén alebo wellness.
+        var possible = new System.Collections.Generic.List<GuestNeedType>();
+        foreach (GuestNeedType type in availableNeeds)
+            if (CanBeServed(type)) possible.Add(type);
+
+        if (possible.Count == 0)
+            return;
+
+        GuestNeedType selectedNeed = possible[Random.Range(0, possible.Count)];
         guestNeeds.AddNeed(selectedNeed);
+    }
+
+    // Dá sa potreba splniť? Musí byť postavená aspoň jedna budova, ktorá ju obsluhuje
+    // (Room -> Hotel, Food -> Reštaurácia, Drink -> Bar, Relax -> Bazén alebo Wellness).
+    private static bool CanBeServed(GuestNeedType type)
+    {
+        StaffRoster roster = StaffRoster.Instance;
+        if (roster == null)
+            return true;   // bez personálu po budovách sa neobmedzuje (pôvodné správanie)
+
+        foreach (string building in StaffRoster.BuildingsFor(type))
+            if (roster.IsBuildingAvailable(building))
+                return true;
+
+        return false;
     }
 
     private void OnDestroy()

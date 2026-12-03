@@ -12,6 +12,10 @@ public class GuestServiceManager : MonoBehaviour
     [Header("Obmedzenie poziadaviek")]
     [SerializeField, Range(1, 20)] private int maxActiveRequests = 7;
 
+    // FR-14: poziadavky Room (izba) obsluhuje personal hotela. Vypnute = izby riesi hotel sam ako predtym.
+    [Header("FR-14 Personal po budovach")]
+    [SerializeField] private bool serveRoomRequests = true;
+
     [Header("Manaér zamestnancov")]
     [SerializeField] private StaffManager staffManager;
 
@@ -24,6 +28,10 @@ public class GuestServiceManager : MonoBehaviour
         public bool IsAssigned { get; set; }
         public int StaffRequired { get; private set; }
         public float ServiceEndsAt { get; set; }   // FR-39: kedy obsluha skončí (Time.time)
+
+        // FR-14: zamestnanci budovy, ktorí hosťa obsluhujú (jedna položka = jedno obsadené miesto).
+        public readonly List<StaffRoster.Employee> Servers = new List<StaffRoster.Employee>();
+        public StaffRoster.Employee MainServer => Servers.Count > 0 ? Servers[0] : null;
 
         public GuestNeedType Type => Need.Type;
 
@@ -52,11 +60,13 @@ public class GuestServiceManager : MonoBehaviour
     {
         public int Stars;
         public float Remaining;
+        public int EmployeeId;
 
-        public PendingAssignment(int stars, float remaining)
+        public PendingAssignment(int stars, float remaining, int employeeId = -1)
         {
             Stars = stars;
             Remaining = remaining;
+            EmployeeId = employeeId;
         }
     }
 
@@ -141,6 +151,73 @@ public class GuestServiceManager : MonoBehaviour
             staffManager.OnStaffChanged += HandleStaffChanged;
     }
 
+    // FR-14: personál po budovách (StaffRoster vzniká pri štarte scény).
+    private StaffRoster subscribedRoster;
+
+    private StaffRoster Roster
+    {
+        get
+        {
+            StaffRoster roster = StaffRoster.Instance;
+            if (roster != subscribedRoster)
+            {
+                if (subscribedRoster != null)
+                    subscribedRoster.Changed -= HandleStaffChanged;
+                subscribedRoster = roster;
+                if (subscribedRoster != null)
+                    subscribedRoster.Changed += HandleStaffChanged;
+            }
+            return roster;
+        }
+    }
+
+    private void Start()
+    {
+        _ = Roster;   // prihlásenie na zmeny personálu
+    }
+
+    // Voľné miesta na obsluhu (všetky budovy) - pre zobrazenie ďalších požiadaviek.
+    private int AvailableServiceSlots()
+    {
+        StaffRoster roster = Roster;
+        if (roster != null)
+            return roster.TotalFreeSlots;
+        return staffManager != null ? staffManager.AvailableStaff : 0;
+    }
+
+    // Obsadí zamestnanca (alebo viacerých pri VIP) pre požiadavku. preferred = vybraný hráčom.
+    private bool ReserveStaff(ServiceRequest request, StaffRoster.Employee preferred)
+    {
+        StaffRoster roster = Roster;
+        if (roster != null)
+            return roster.TryReserve(request.Type, preferred, request.StaffRequired, request.Servers);
+
+        return staffManager != null && staffManager.TryAssignStaff(request.StaffRequired);
+    }
+
+    private void ReleaseStaff(ServiceRequest request)
+    {
+        StaffRoster roster = Roster;
+        if (roster != null)
+        {
+            roster.Release(request.Servers);
+            return;
+        }
+
+        if (staffManager != null)
+            staffManager.ReleaseStaff(request.StaffRequired);
+    }
+
+    /// <summary>FR-14: dá sa požiadavka obslúžiť (má budova dosť voľných miest)?</summary>
+    public bool CanAssign(ServiceRequest request)
+    {
+        if (request == null || request.IsAssigned) return false;
+        StaffRoster roster = Roster;
+        if (roster != null)
+            return roster.FreeSlotsFor(request.Type) >= request.StaffRequired;
+        return staffManager != null && staffManager.AvailableStaff >= request.StaffRequired;
+    }
+
     private int CountUnassignedActiveRequests()
     {
         int count = 0;
@@ -197,8 +274,8 @@ public class GuestServiceManager : MonoBehaviour
         if (guest == null || need == null || need.IsCompleted)
             return;
 
-        // Izby riesi existujuci hotelovy system.
-        if (need.Type == GuestNeedType.Room)
+        // Izby obsluhuje personal hotela (FR-14). Ak je to vypnute, riesi ich hotelovy system.
+        if (need.Type == GuestNeedType.Room && !serveRoomRequests)
             return;
 
         // Zabranime duplicitnemu vlozeniu do aktivneho zoznamu aj frontu.
@@ -257,7 +334,7 @@ public class GuestServiceManager : MonoBehaviour
             if (pendingAssignments.TryGetValue(next, out PendingAssignment saved))
             {
                 pendingAssignments.Remove(next);
-                StartRestoredAssignment(next, saved.Stars, saved.Remaining);
+                StartRestoredAssignment(next, saved.Stars, saved.Remaining, saved.EmployeeId);
             }
         }
 
@@ -276,9 +353,9 @@ public class GuestServiceManager : MonoBehaviour
             }
         }
 
-        if (allVisibleRequestsAssigned && staffManager != null)
+        if (allVisibleRequestsAssigned && (Roster != null || staffManager != null))
         {
-            int extraSlots = staffManager.AvailableStaff;
+            int extraSlots = AvailableServiceSlots();
 
             while (extraSlots > 0 && pendingRequests.Count > 0)
             {
@@ -303,7 +380,7 @@ public class GuestServiceManager : MonoBehaviour
                 if (pendingAssignments.TryGetValue(next, out PendingAssignment saved))
                 {
                     pendingAssignments.Remove(next);
-                    StartRestoredAssignment(next, saved.Stars, saved.Remaining);
+                    StartRestoredAssignment(next, saved.Stars, saved.Remaining, saved.EmployeeId);
                 }
             }
         }
@@ -321,7 +398,14 @@ public class GuestServiceManager : MonoBehaviour
                guest.GetComponentInChildren<VipGuestMarker>(true) != null;
     }
 
+    // Bez výberu zamestnanca: obslúži najlepší voľný zamestnanec budovy.
     public bool AssignRequest(ServiceRequest request)
+    {
+        return AssignRequest(request, null);
+    }
+
+    // FR-14: hráč vybral konkrétneho zamestnanca budovy (StaffPicker).
+    public bool AssignRequest(ServiceRequest request, StaffRoster.Employee employee)
     {
         if (request == null || request.IsAssigned)
             return false;
@@ -329,25 +413,28 @@ public class GuestServiceManager : MonoBehaviour
         if (!activeRequests.Contains(request))
             return false;
 
-        if (staffManager == null)
+        if (Roster == null && staffManager == null)
         {
-            Debug.LogError("GuestServiceManager: Chýba StaffManager.");
+            Debug.LogError("GuestServiceManager: Chýba personál (StaffRoster / StaffManager).");
             return false;
         }
 
-        if (!staffManager.TryAssignStaff(request.StaffRequired))
+        if (!ReserveStaff(request, employee))
             return false;
 
         float responseTime = Time.time - request.CreatedAt;
 
-        request.Stars = CalculateStars(responseTime);
+        // Hodnotenie hosťa: rýchlosť reakcie + lepší zamestnanec (2★ +1, 3★ +2), najviac 5.
+        int bonus = StaffRoster.RatingBonus(request.Servers);
+        request.Stars = Mathf.Clamp(CalculateStars(responseTime) + bonus, 1, 5);
         request.IsAssigned = true;
         ratingCounts[request.Stars]++;
 
-        Debug.Log("Poiadavka " + request.Type +
-                  " bola priradená. Reakèný èas: " +
-                  responseTime.ToString("F1") +
-                  " s. Hodnotenie: " + request.Stars + "/5");
+        Debug.Log("Poziadavka " + request.Type +
+                  " bola priradena" +
+                  (request.MainServer != null ? " (" + request.MainServer.name + ", " + request.MainServer.stars + "★)" : "") +
+                  ". Reakcny cas: " + responseTime.ToString("F1") +
+                  " s. Hodnotenie: " + request.Stars + "/5" + (bonus > 0 ? " (bonus zamestnanca +" + bonus + ")" : ""));
 
         OnRatingRecorded?.Invoke(request.Stars);
 
@@ -364,6 +451,12 @@ public class GuestServiceManager : MonoBehaviour
     // FR-39: priradená obsluha potreby (hodnotenie a zostávajúci čas) - pre uloženie hry.
     public bool TryGetAssignment(GuestNeed need, out int stars, out float remaining)
     {
+        return TryGetAssignment(need, out stars, out remaining, out _);
+    }
+
+    // FR-14: aj ktorý zamestnanec obsluhuje (-1 = neznámy).
+    public bool TryGetAssignment(GuestNeed need, out int stars, out float remaining, out int employeeId)
+    {
         foreach (ServiceRequest request in activeRequests)
         {
             if (request.Need != need || !request.IsAssigned)
@@ -371,17 +464,24 @@ public class GuestServiceManager : MonoBehaviour
 
             stars = request.Stars;
             remaining = Mathf.Max(0f, request.ServiceEndsAt - Time.time);
+            employeeId = request.MainServer != null ? request.MainServer.id : -1;
             return true;
         }
 
         stars = 0;
         remaining = 0f;
+        employeeId = -1;
         return false;
     }
 
     // FR-39: obnova priradenej obsluhy po načítaní - zamestnanec je znova obsadený a obsluha
     // dobehne o zostávajúci čas. Hodnotenie sa nepripočíta znova (obnovuje sa cez RestoreRatings).
     public bool RestoreAssignment(GuestNeed need, int stars, float remaining)
+    {
+        return RestoreAssignment(need, stars, remaining, -1);
+    }
+
+    public bool RestoreAssignment(GuestNeed need, int stars, float remaining, int employeeId)
     {
         ServiceRequest request = null;
 
@@ -399,7 +499,7 @@ public class GuestServiceManager : MonoBehaviour
             if (request.IsAssigned)
                 return false;
 
-            return StartRestoredAssignment(request, stars, remaining);
+            return StartRestoredAssignment(request, stars, remaining, employeeId);
         }
 
         // Poziadavka moze byt po nacitani este vo fronte za prvymi 7.
@@ -416,17 +516,25 @@ public class GuestServiceManager : MonoBehaviour
             return false;
 
         pendingAssignments[request] =
-            new PendingAssignment(Mathf.Clamp(stars, 1, 5), Mathf.Max(0.1f, remaining));
+            new PendingAssignment(Mathf.Clamp(stars, 1, 5), Mathf.Max(0.1f, remaining), employeeId);
 
         return true;
     }
 
-    private bool StartRestoredAssignment(ServiceRequest request, int stars, float remaining)
+    private bool StartRestoredAssignment(ServiceRequest request, int stars, float remaining, int employeeId = -1)
     {
-        if (request == null || request.IsAssigned || staffManager == null)
+        if (request == null || request.IsAssigned || (Roster == null && staffManager == null))
             return false;
 
-        if (!staffManager.TryAssignStaff(request.StaffRequired))
+        // Ten istý zamestnanec ako pred uložením (ak má voľné miesto), inak ktorýkoľvek voľný.
+        StaffRoster.Employee preferred = null;
+        if (Roster != null && employeeId >= 0)
+        {
+            preferred = Roster.FindById(employeeId);
+            if (preferred != null && preferred.FreeSlots <= 0) preferred = null;
+        }
+
+        if (!ReserveStaff(request, preferred))
         {
             Debug.LogWarning("GuestServiceManager: Po obnoveni nie je dost volnych zamestnancov pre poziadavku.");
             return false;
@@ -464,8 +572,7 @@ public class GuestServiceManager : MonoBehaviour
         activeRequests.Remove(request);
         runningServices.Remove(request);
 
-        if (staffManager != null)
-            staffManager.ReleaseStaff(request.StaffRequired);
+        ReleaseStaff(request);
 
         Debug.Log("Sluzba " + request.Type + " dokoncena. Uvolneni zamestnanci: " + request.StaffRequired + ".");
 
@@ -503,5 +610,9 @@ public class GuestServiceManager : MonoBehaviour
 
         if (staffManager != null)
             staffManager.OnStaffChanged -= HandleStaffChanged;
+
+        if (subscribedRoster != null)
+            subscribedRoster.Changed -= HandleStaffChanged;
+        subscribedRoster = null;
     }
 }

@@ -5,12 +5,14 @@ using UnityEngine.UI;
 
 // FR-13 Otvorenie výberu personálu.
 // Nad každou budovou (vedľa ikonky vylepšenia H / R / B) je malá ikonka zamestnanca.
-// Klik na ňu otvorí StaffPanel pre túto konkrétnu budovu. Číslo v rohu = koľko ľudí v budove pracuje.
+// Klik na ňu otvorí StaffPanel na karte tejto budovy. Číslo v rohu = koľko zamestnancov budova má.
+// Panel sa dá otvoriť aj odinakiaľ: StaffBuildingButtons.OpenStaffPanel("Hotel") (napr. tlačidlo PERSONÁL v HUD).
 // Vytvorí sa automaticky na ostrove, ak je v scéne StaffManager – v scéne netreba nič nastavovať.
 public class StaffBuildingButtons : MonoBehaviour
 {
-    const float IconSize = 56f;
-    const float OffsetRight = 74f;   // posun doprava od ikonky vylepšenia (px pri 1920 x 1080)
+    const float IconSize = 56f;      // počiatočná veľkosť; v hre sa prispôsobí ikonke budovy
+    const float SizeRatio = 0.8f;    // ikonka personálu je o niečo menšia ako ikonka budovy
+    const float Gap = 6f;            // medzera medzi ikonkou budovy a ikonkou personálu (px pri 1920 x 1080)
 
     class Entry
     {
@@ -20,6 +22,7 @@ public class StaffBuildingButtons : MonoBehaviour
         public GameObject badge;
         public BuildSpot spot;      // bazén / wellness (BuildSpot); pre hotel, reštauráciu, bar je null
         public float punch;
+        public int shownCount = -1;
     }
 
     static readonly string[] UpgradeLabels = { "Hotel", "Restaurant", "Bar" };
@@ -29,7 +32,6 @@ public class StaffBuildingButtons : MonoBehaviour
     readonly List<Entry> entries = new List<Entry>();
     Canvas canvas;
     CanvasScaler scaler;
-    Camera cam;
     BuildingUpgradeManager upgrades;
     StaffPanel panel;
     StaffRoster roster;
@@ -62,7 +64,23 @@ public class StaffBuildingButtons : MonoBehaviour
     /// <summary>Názov budovy v aktuálnom jazyku.</summary>
     public static string DisplayName(string label) => StaffText.Building(label);
 
+    public static StaffBuildingButtons Instance { get; private set; }
+
+    /// <summary>Otvorí panel personálu na karte budovy (label: Hotel, Restaurant, Bar, Pool, Wellness).</summary>
+    public static bool OpenStaffPanel(string label)
+    {
+        if (Instance == null) Instance = FindAnyObjectByType<StaffBuildingButtons>();
+        if (Instance == null) return false;
+        Instance.OpenFor(label);
+        return true;
+    }
+
     // ---------------- životný cyklus ----------------
+
+    void Awake()
+    {
+        Instance = this;
+    }
 
     void Start()
     {
@@ -70,6 +88,9 @@ public class StaffBuildingButtons : MonoBehaviour
         panel = StaffPanel.Create(transform);
         roster = StaffRoster.Instance;
         if (roster != null) roster.Changed += RefreshCounts;
+
+        // Tabuľka vpravo hore: vyťaženosť personálu po budovách
+        BuildingStaffCapacity.AttachTo(FindAnyObjectByType<ServiceCapacityPanel>(FindObjectsInactive.Include));
 
         foreach (var label in UpgradeLabels)
             entries.Add(CreateEntry(label, null));
@@ -82,6 +103,7 @@ public class StaffBuildingButtons : MonoBehaviour
     void OnDestroy()
     {
         if (roster != null) roster.Changed -= RefreshCounts;
+        if (Instance == this) Instance = null;
     }
 
     /// <summary>FR-13: otvorí panel personálu pre budovu (dá sa volať aj z iného skriptu).</summary>
@@ -96,35 +118,29 @@ public class StaffBuildingButtons : MonoBehaviour
         foreach (var e in entries)
         {
             int n = roster != null ? roster.CountInBuilding(e.label) : 0;
+            if (n == e.shownCount) continue;   // obsadenie zamestnancov počet nemení - bez animácie
+            if (e.shownCount >= 0) e.punch = 1f;
+            e.shownCount = n;
             e.count.text = n.ToString();
             e.badge.SetActive(n > 0);
-            e.punch = 1f;
         }
     }
 
     void LateUpdate()
     {
-        if (cam == null) cam = Camera.main;
-        if (cam == null) return;
         if (upgrades == null && Time.unscaledTime >= nextScan)
         {
             upgrades = FindAnyObjectByType<BuildingUpgradeManager>();
             nextScan = Time.unscaledTime + 1f;
         }
 
-        float pxScale = scaler != null ? ScreenScale() : 1f;
+        float myScale = canvas != null && canvas.scaleFactor > 0f ? canvas.scaleFactor : 1f;
 
         foreach (var e in entries)
         {
-            Vector3 world;
-            bool exists = TryGetAnchor(e, out world);
-            bool visible = exists;
-            Vector3 screen = Vector3.zero;
-            if (visible)
-            {
-                screen = cam.WorldToScreenPoint(world);
-                visible = screen.z > 0f;
-            }
+            // Ikonka personálu stojí hneď vpravo od ikonky budovy (H / R / B / P / W), v rovnakej výške.
+            RectTransform buildingIcon = BuildingIcon(e);
+            bool visible = buildingIcon != null && buildingIcon.gameObject.activeInHierarchy;
 
             // Kým je otvorené okno personálu, ikonky schováme (nič neprekrývajú).
             if (panel != null && panel.IsOpen) visible = false;
@@ -132,7 +148,16 @@ public class StaffBuildingButtons : MonoBehaviour
             if (e.root.gameObject.activeSelf != visible) e.root.gameObject.SetActive(visible);
             if (!visible) continue;
 
-            e.root.position = new Vector3(screen.x + OffsetRight * pxScale, screen.y, 0f);
+            // Veľkosť a poloha ikonky budovy v pixeloch obrazovky (overlay canvas: svetové = pixely)
+            var owner = buildingIcon.GetComponentInParent<Canvas>();
+            float theirScale = owner != null && owner.rootCanvas.scaleFactor > 0f ? owner.rootCanvas.scaleFactor : myScale;
+            float buildingSize = buildingIcon.rect.width;
+            float size = Mathf.Max(32f, buildingSize * SizeRatio);
+            e.root.sizeDelta = new Vector2(size, size);
+
+            Vector3 center = buildingIcon.position;
+            float offset = buildingSize * 0.5f * theirScale + (Gap + size * 0.5f) * myScale;
+            e.root.position = new Vector3(center.x + offset, center.y, 0f);
 
             float s = 1f;
             if (e.punch > 0f)
@@ -144,40 +169,13 @@ public class StaffBuildingButtons : MonoBehaviour
         }
     }
 
-    // Kam ikonku umiestniť: nad strechu budovy (rovnaký bod ako ikonka vylepšenia).
-    bool TryGetAnchor(Entry e, out Vector3 world)
+    // Ikonka budovy, vedľa ktorej má byť ikonka personálu (null = budova nie je / nemá personál).
+    RectTransform BuildingIcon(Entry e)
     {
-        world = Vector3.zero;
-        GameObject building = null;
-
         if (e.spot != null)
-        {
-            if (!e.spot.IsBuilt) return false;   // nepostavený bazén / wellness nemá personál
-            world = e.spot.transform.position + Vector3.up * 2.8f;
-            return true;
-        }
+            return e.spot.IsBuilt ? e.spot.IconRect : null;   // nepostavený bazén / wellness nemá personál
 
-        if (upgrades != null) building = upgrades.GetBuilding(e.label);
-        if (building == null) return false;
-
-        var renderers = building.GetComponentsInChildren<Renderer>();
-        if (renderers.Length == 0)
-        {
-            world = building.transform.position + Vector3.up * 3f;
-            return true;
-        }
-        var bounds = renderers[0].bounds;
-        for (int i = 1; i < renderers.Length; i++) bounds.Encapsulate(renderers[i].bounds);
-        world = new Vector3(bounds.center.x, bounds.max.y + 0.8f, bounds.center.z);
-        return true;
-    }
-
-    // Prepočet referenčných px (1920 x 1080) na skutočné px obrazovky (match 0.5 ako CanvasScaler).
-    float ScreenScale()
-    {
-        float logW = Mathf.Log(Screen.width / 1920f, 2f);
-        float logH = Mathf.Log(Screen.height / 1080f, 2f);
-        return Mathf.Pow(2f, Mathf.Lerp(logW, logH, 0.5f));
+        return upgrades != null ? upgrades.GetIconRect(e.label) : null;
     }
 
     // ---------------- stavba UI ----------------

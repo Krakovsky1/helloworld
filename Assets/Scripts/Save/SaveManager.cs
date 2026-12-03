@@ -38,6 +38,7 @@ public class SaveManager : MonoBehaviour
 
     ResortResources subscribedResources;
     VipInviteManager subscribedVip;
+    StaffRoster subscribedRoster;
     BuildingUpgradeManager upgrades;
     StaffManager staff;
     GuestWaveManager waves;
@@ -228,6 +229,9 @@ public class SaveManager : MonoBehaviour
         }
 
         if (staff != null && data.staff != null) staff.RestoreStaff(data.staff.totalStaff);
+
+        // FR-14: personál po budovách (ak ho starý save nemá, ostane štartový)
+        if (StaffRoster.Instance != null && data.staff != null) StaffRoster.Instance.RestoreSave(data.staff);
 
         // Vylosovaní VIP hostia pre pripravenú vlnu
         if (VipInviteManager.Instance != null && data.vip != null) VipInviteManager.Instance.RestoreSave(data.vip);
@@ -421,6 +425,7 @@ public class SaveManager : MonoBehaviour
             data.buildSpots.Add(spot.CaptureSave());
 
         if (staff != null) data.staff.totalStaff = staff.TotalStaff;
+        if (StaffRoster.Instance != null) StaffRoster.Instance.CaptureSave(data.staff);
 
         var w = data.wave;
         if (waves != null) waves.CaptureSave(w);
@@ -461,6 +466,8 @@ public class SaveManager : MonoBehaviour
             subscribedVip = VipInviteManager.Instance;
             if (subscribedVip != null) subscribedVip.Changed += OnAnyChange;
             if (staff != null) staff.OnStaffChanged += OnAnyChange;
+            subscribedRoster = StaffRoster.Instance;
+            if (subscribedRoster != null) subscribedRoster.Changed += OnAnyChange;
             if (stayTimer != null)
             {
                 stayTimer.TimerFinished += OnAnyChange;
@@ -487,6 +494,8 @@ public class SaveManager : MonoBehaviour
             if (subscribedVip != null) subscribedVip.Changed -= OnAnyChange;
             subscribedVip = null;
             if (staff != null) staff.OnStaffChanged -= OnAnyChange;
+            if (subscribedRoster != null) subscribedRoster.Changed -= OnAnyChange;
+            subscribedRoster = null;
             if (stayTimer != null)
             {
                 stayTimer.TimerFinished -= OnAnyChange;

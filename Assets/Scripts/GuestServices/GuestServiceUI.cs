@@ -22,6 +22,9 @@ public class GuestServiceUI : MonoBehaviour
 
     private readonly List<GameObject> createdRows = new List<GameObject>();
 
+    // FR-14: personál po budovách (počet voľných zamestnancov, zmena obsadenia).
+    private StaffRoster subscribedRoster;
+
     private void Awake()
     {
         if (serviceManager == null)
@@ -39,7 +42,33 @@ public class GuestServiceUI : MonoBehaviour
         if (staffManager != null)
             staffManager.OnStaffChanged += RefreshUI;
 
+        SubscribeRoster();
         RefreshUI();
+    }
+
+    private void SubscribeRoster()
+    {
+        StaffRoster roster = StaffRoster.Instance;
+        if (roster == subscribedRoster)
+            return;
+
+        if (subscribedRoster != null)
+            subscribedRoster.Changed -= RefreshUI;
+
+        subscribedRoster = roster;
+
+        if (subscribedRoster != null)
+            subscribedRoster.Changed += RefreshUI;
+    }
+
+    // StaffRoster vzniká až po štarte scény - prihlásime sa, keď existuje.
+    private void Update()
+    {
+        if (subscribedRoster == null && StaffRoster.Instance != null)
+        {
+            SubscribeRoster();
+            RefreshUI();
+        }
     }
 
     private void OnDisable()
@@ -49,6 +78,10 @@ public class GuestServiceUI : MonoBehaviour
 
         if (staffManager != null)
             staffManager.OnStaffChanged -= RefreshUI;
+
+        if (subscribedRoster != null)
+            subscribedRoster.Changed -= RefreshUI;
+        subscribedRoster = null;
     }
 
     private void RefreshUI()
@@ -68,10 +101,19 @@ public class GuestServiceUI : MonoBehaviour
 
     private void RefreshStaffCount()
     {
-        if (staffCountText == null || staffManager == null)
+        if (staffCountText == null)
             return;
 
-        GameTextBinding.Set(staffCountText, "staff_count", staffManager.AvailableStaff, staffManager.TotalStaff);
+        // FR-14: celkový počet zamestnancov sa nezobrazuje - vyťaženosť budov je v tabuľke vpravo hore
+        if (StaffRoster.Instance != null)
+        {
+            if (staffCountText.gameObject.activeSelf)
+                staffCountText.gameObject.SetActive(false);
+            return;
+        }
+
+        if (staffManager != null)
+            GameTextBinding.Set(staffCountText, "staff_count", staffManager.AvailableStaff, staffManager.TotalStaff);
     }
 
     private void RefreshRequestList()
@@ -143,13 +185,20 @@ public class GuestServiceUI : MonoBehaviour
         }
         else
         {
-            assignButton.interactable = staffManager != null && staffManager.AvailableStaff >= request.StaffRequired;
+            // FR-14 / FR-15: obslúži zamestnanec budovy, ktorého hráč vyberie (StaffPicker).
+            assignButton.interactable = serviceManager.CanAssign(request);
             if (buttonText != null)
                 GameTextBinding.Set(buttonText, "assign");
 
             assignButton.onClick.RemoveAllListeners();
             assignButton.onClick.AddListener(() =>
             {
+                if (StaffRoster.Instance != null)
+                {
+                    StaffPicker.Open(serviceManager, request);
+                    return;
+                }
+
                 bool assigned = serviceManager.AssignRequest(request);
                 if (!assigned)
                     Debug.Log("Požiadavku sa nepodarilo priradiť.");

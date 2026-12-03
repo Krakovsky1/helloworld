@@ -81,6 +81,9 @@ public abstract class BuildSpot : MonoBehaviour
     GameObject model;
 
     RectTransform icon;
+
+    // Ikonka nad budovou (+ / P / W) - napr. aby sa vedľa nej dala zarovnať ikonka personálu.
+    public RectTransform IconRect => icon;
     Image iconImage;
     Text label;
     Sprite plusSprite;
@@ -140,7 +143,8 @@ public abstract class BuildSpot : MonoBehaviour
             coinCost = NextCoinCost(),
             energyCost = NextEnergyCost(),
             isNew = !IsBuilt,
-            blockedReason = LevelLimitReason(Level + 1),
+            // Počas vlny sa stavať nedá; inak platí limit úrovne podľa hotela.
+            blockedReason = GuestWaveManager.BuildLockReason() ?? LevelLimitReason(Level + 1),
             gemCost = BuildTimers.GemPrice(NextCoinCost(), NextEnergyCost()),
             buildSeconds = BuildTimers.DurationSeconds(Level + 1),
             construction = construction,
@@ -195,6 +199,13 @@ public abstract class BuildSpot : MonoBehaviour
     bool BuildOrUpgrade(bool withGems)
     {
         if (Level >= maxLevel || construction != null) return false;
+
+        string waveLock = GuestWaveManager.BuildLockReason();
+        if (waveLock != null)
+        {
+            Debug.Log(nameNominative + ": " + waveLock);
+            return false;
+        }
 
         string limit = LevelLimitReason(Level + 1);
         if (limit != null)

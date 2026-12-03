@@ -2,6 +2,8 @@ using UnityEngine;
 using UnityEngine.UI;
 using TMPro;
 
+// FR-14: s personálom po budovách (StaffRoster) sa tlačidlo najímania aj celkový počet zamestnancov skryjú -
+// personál sa najíma v paneli budovy (ikonka vedľa H / R / B ...) a vyťaženosť budov ukazuje tabuľka vpravo hore.
 [DisallowMultipleComponent]
 public class StaffHUD : MonoBehaviour
 {
@@ -12,6 +14,7 @@ public class StaffHUD : MonoBehaviour
     [SerializeField] private TMP_Text hireButtonText;
 
     private ResortResources subscribedResources;
+    private StaffRoster subscribedRoster;
 
     private void Awake()
     {
@@ -33,8 +36,36 @@ public class StaffHUD : MonoBehaviour
         }
 
         SubscribeToResources();
+        SubscribeToRoster();
+        GameText.Changed -= RefreshUI;
+        GameText.Changed += RefreshUI;
 
         RefreshUI();
+    }
+
+    private void SubscribeToRoster()
+    {
+        StaffRoster roster = StaffRoster.Instance;
+        if (roster == subscribedRoster)
+            return;
+
+        if (subscribedRoster != null)
+            subscribedRoster.Changed -= RefreshUI;
+
+        subscribedRoster = roster;
+
+        if (subscribedRoster != null)
+            subscribedRoster.Changed += RefreshUI;
+    }
+
+    // StaffRoster vzniká až po štarte scény.
+    private void Update()
+    {
+        if (subscribedRoster == null && StaffRoster.Instance != null)
+        {
+            SubscribeToRoster();
+            RefreshUI();
+        }
     }
 
     private void OnDisable()
@@ -46,6 +77,11 @@ public class StaffHUD : MonoBehaviour
             subscribedResources.Changed -= OnResourcesChanged;
 
         subscribedResources = null;
+
+        if (subscribedRoster != null)
+            subscribedRoster.Changed -= RefreshUI;
+        subscribedRoster = null;
+        GameText.Changed -= RefreshUI;
     }
 
     private void ResolveReferences()
@@ -94,6 +130,17 @@ public class StaffHUD : MonoBehaviour
     private void RefreshUI()
     {
         ResolveReferences();
+
+        // FR-14: personál po budovách - tlačidlo aj celkový počet skryjeme
+        if (StaffRoster.Instance != null)
+        {
+            if (staffCountText != null && staffCountText.gameObject.activeSelf)
+                staffCountText.gameObject.SetActive(false);
+
+            if (hireStaffButton != null && hireStaffButton.gameObject.activeSelf)
+                hireStaffButton.gameObject.SetActive(false);   // StaffHUD je na tomto objekte - tým sa vypne aj on
+            return;
+        }
 
         if (staffManager == null)
             return;
