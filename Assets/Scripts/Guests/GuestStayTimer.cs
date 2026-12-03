@@ -7,6 +7,9 @@ public class GuestStayTimer : MonoBehaviour
 {
     [Header("UI")]
     [SerializeField] private TMP_Text timerText;
+    // Odpočet sa ukazuje priamo v tlačidle START WAVE (StartWaveButton). Text po obrazovke je preto
+    // predvolene skrytý - zapni, ak ho chceš znova vidieť.
+    [SerializeField] private bool showScreenTimer = false;
 
     private Coroutine timerCoroutine;
     private float remainingTime;
@@ -64,7 +67,7 @@ public class GuestStayTimer : MonoBehaviour
         if (timerCoroutine != null)
             StopCoroutine(timerCoroutine);
 
-        timerText.gameObject.SetActive(true);
+        timerText.gameObject.SetActive(showScreenTimer);
 
         timerText.alignment = TextAlignmentOptions.Center;
 
