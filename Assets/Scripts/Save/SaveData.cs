@@ -36,7 +36,6 @@ public class NeedSave
     public bool assigned;                    // je priradený zamestnanec
     public int stars;
     public float serviceRemaining;           // koľko s ešte potrvá obsluha
-    public int employeeId = -1;              // FR-14: ktorý zamestnanec obsluhuje (-1 = ktorýkoľvek voľný)
 }
 
 // Vylosovaní VIP hostia pre pripravenú (ďalšiu) vlnu a prípadne pozvaný VIP.
@@ -67,25 +66,17 @@ public class BuildingSave
     public int constructionTarget;
     public double constructionDuration;
     public double constructionEndUnix = -1;  // -1 = odpočet ešte nezačal (čakal na čas servera)
+
+    // FR-23: zaplatená cena stavby (vráti sa pri zrušení stavby)
+    public int constructionPaidCoins;
+    public int constructionPaidEnergy;
+    public int constructionPaidGems;
 }
 
 [Serializable]
 public class StaffSave
 {
     public int totalStaff = -1;              // -1 = neuložené (použije sa počiatočný počet)
-
-    // FR-14: personál po budovách (meno, hviezdičky 1-3, budova)
-    public List<EmployeeSave> employees = new List<EmployeeSave>();
-    public List<string> initializedBuildings = new List<string>();
-}
-
-[Serializable]
-public class EmployeeSave
-{
-    public int id;
-    public string name;
-    public int stars;
-    public string building;
 }
 
 [Serializable]

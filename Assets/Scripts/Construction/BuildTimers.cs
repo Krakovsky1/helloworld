@@ -80,6 +80,30 @@ public class Construction
     public readonly double duration;        // s
     double endUnix = double.NaN;
 
+    // FR-23: čo hráč za stavbu zaplatil - pri zrušení stavby sa mu to vráti.
+    public int paidCoins;
+    public int paidEnergy;
+    public int paidGems;
+
+    public Construction WithPayment(int coins, int energy, int gems)
+    {
+        paidCoins = Math.Max(0, coins);
+        paidEnergy = Math.Max(0, energy);
+        paidGems = Math.Max(0, gems);
+        return this;
+    }
+
+    // FR-23: vráti hráčovi zaplatené zdroje (volá sa pri zrušení stavby).
+    // Energia sa vráti najviac po maximum energie (ResortResources.AddEnergy).
+    public void Refund()
+    {
+        var res = ResortResources.Instance;
+        if (res == null) return;
+        if (paidCoins > 0) res.AddCoins(paidCoins);
+        if (paidEnergy > 0) res.AddEnergy(paidEnergy);
+        if (paidGems > 0) res.AddGems(paidGems);
+    }
+
     public Construction(int targetLevel, double duration)
     {
         this.targetLevel = targetLevel;

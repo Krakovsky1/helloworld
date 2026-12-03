@@ -81,9 +81,6 @@ public abstract class BuildSpot : MonoBehaviour
     GameObject model;
 
     RectTransform icon;
-
-    // Ikonka nad budovou (+ / P / W) - napr. aby sa vedľa nej dala zarovnať ikonka personálu.
-    public RectTransform IconRect => icon;
     Image iconImage;
     Text label;
     Sprite plusSprite;
@@ -143,8 +140,7 @@ public abstract class BuildSpot : MonoBehaviour
             coinCost = NextCoinCost(),
             energyCost = NextEnergyCost(),
             isNew = !IsBuilt,
-            // Počas vlny sa stavať nedá; inak platí limit úrovne podľa hotela.
-            blockedReason = GuestWaveManager.BuildLockReason() ?? LevelLimitReason(Level + 1),
+            blockedReason = LevelLimitReason(Level + 1),
             gemCost = BuildTimers.GemPrice(NextCoinCost(), NextEnergyCost()),
             buildSeconds = BuildTimers.DurationSeconds(Level + 1),
             construction = construction,
@@ -152,7 +148,7 @@ public abstract class BuildSpot : MonoBehaviour
 
         if (construction != null)
         {
-            popup.Show(info, null, null, SpeedUp);
+            popup.Show(info, null, null, SpeedUp, CancelConstruction);
             return;
         }
 
@@ -200,13 +196,6 @@ public abstract class BuildSpot : MonoBehaviour
     {
         if (Level >= maxLevel || construction != null) return false;
 
-        string waveLock = GuestWaveManager.BuildLockReason();
-        if (waveLock != null)
-        {
-            Debug.Log(nameNominative + ": " + waveLock);
-            return false;
-        }
-
         string limit = LevelLimitReason(Level + 1);
         if (limit != null)
         {
@@ -232,7 +221,9 @@ public abstract class BuildSpot : MonoBehaviour
         Debug.Log(nameNominative + (target == 1 ? ": stavba začala" : ": vylepšenie na Level " + target + " začalo") +
                   " (" + BuildTimers.FormatDuration(seconds) + ", -" + (withGems ? gems + " drahokamov" : coins + " mincí, -" + energy + " energie") + ")");
 
-        construction = new Construction(target, seconds);
+        construction = withGems
+            ? new Construction(target, seconds).WithPayment(0, 0, gems)
+            : new Construction(target, seconds).WithPayment(coins, energy, 0);
         punch = 1f;
         shownLabel = null;
         if (construction.IsDone) CompleteConstruction();
@@ -254,6 +245,23 @@ public abstract class BuildSpot : MonoBehaviour
 
         Debug.Log(nameNominative + ": stavba urýchlená za " + cost + " drahokamov.");
         CompleteConstruction();
+    }
+
+    // FR-23: zrušenie prebiehajúcej stavby - úroveň ostane, hráč dostane späť zaplatenú cenu.
+    void CancelConstruction()
+    {
+        var c = construction;
+        if (c == null) return;
+
+        construction = null;
+        shownLabel = null;
+        if (popup != null && popup.IsShowing(c)) popup.Close();
+        c.Refund();
+        UpdateIcon();   // späť "+" (nepostavené) alebo ikonka budovy, bez odpočtu
+
+        Debug.Log(nameNominative + ": stavba Level " + c.targetLevel + " zrušená, vrátené " + c.paidCoins + " mincí, " +
+                  c.paidEnergy + " energie, " + c.paidGems + " drahokamov.");
+        SaveManager.RequestSave();   // FR-39: zrušenie stavby
     }
 
     // Stavba hotová: nová úroveň, model a udalosti.
@@ -293,6 +301,9 @@ public abstract class BuildSpot : MonoBehaviour
             save.constructionTarget = construction.targetLevel;
             save.constructionDuration = construction.duration;
             save.constructionEndUnix = construction.EndUnixForSave;
+            save.constructionPaidCoins = construction.paidCoins;
+            save.constructionPaidEnergy = construction.paidEnergy;
+            save.constructionPaidGems = construction.paidGems;
         }
         return save;
     }
@@ -311,7 +322,8 @@ public abstract class BuildSpot : MonoBehaviour
 
         construction = null;
         if (save.constructionTarget > Level)
-            construction = new Construction(save.constructionTarget, save.constructionDuration, save.constructionEndUnix);
+            construction = new Construction(save.constructionTarget, save.constructionDuration, save.constructionEndUnix)
+                .WithPayment(save.constructionPaidCoins, save.constructionPaidEnergy, save.constructionPaidGems);
 
         shownLabel = null;
         wasUnlocked = IsUnlocked;   // bez "punch" animácie pri načítaní

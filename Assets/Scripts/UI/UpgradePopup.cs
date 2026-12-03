@@ -1,6 +1,7 @@
 using System;
 using System.Globalization;
 using UnityEngine;
+using UnityEngine.Localization.Settings;
 using UnityEngine.UI;
 
 // FR-22: Okno ponuky vylepšenia budovy.
@@ -9,6 +10,9 @@ using UnityEngine.UI;
 // FR-29: ukáže aj čas stavby a druhé tlačidlo "ZA [drahokam] N" (zaplatiť drahokamami namiesto mincí).
 //        Pri platbe drahokamami sa energia neplatí.
 //        Počas stavby okno ukazuje odpočet, priebeh a tlačidlo "DOKONČIŤ [drahokam] N" (okamžite hotové).
+// FR-23: Počas stavby je v okne aj červené tlačidlo ZRUŠIŤ STAVBU. Prvé ťuknutie sa opýta
+//        (ÁNO, ZRUŠIŤ + čo sa vráti), druhé stavbu zruší: budova ostane na pôvodnej úrovni
+//        a hráč dostane späť zaplatenú cenu (mince + energiu alebo drahokamy).
 // Dizajn je rovnaký ako panel Mince / Energia hore (ResourceHud): tmavé drevo so zlatým okrajom.
 // Celé UI sa vytvára v kóde, v scéne netreba nič nastavovať.
 public class UpgradePopup : MonoBehaviour
@@ -61,6 +65,8 @@ public class UpgradePopup : MonoBehaviour
     Action onUpgrade;
     Action onUpgradeGems;
     Action onSpeedUp;
+    Action onCancel;          // FR-23: zrušenie prebiehajúcej stavby
+    bool cancelConfirm;       // FR-23: prvé ťuknutie na ZRUŠIŤ STAVBU -> čaká sa na potvrdenie
     bool built;
     float openAnim;
 
@@ -86,6 +92,8 @@ public class UpgradePopup : MonoBehaviour
     RectTransform closeRect;
     CostRow timeRow;
     GemButton gemButton;
+    Button cancelButton;      // FR-23
+    Text cancelText;
     GameObject buildGroup;
     Text countdown;
     RectTransform progressFill;
@@ -132,11 +140,19 @@ public class UpgradePopup : MonoBehaviour
     // FR-29: upgradeWithGems = zaplatiť drahokamami namiesto mincí, speedUp = okamžite dokončiť stavbu.
     public void Show(Info data, Action upgradeAction, Action upgradeWithGems, Action speedUp)
     {
+        Show(data, upgradeAction, upgradeWithGems, speedUp, null);
+    }
+
+    // FR-23: cancel = zrušiť prebiehajúcu stavbu (tlačidlo sa ukáže len počas stavby).
+    public void Show(Info data, Action upgradeAction, Action upgradeWithGems, Action speedUp, Action cancel)
+    {
         Build();
         info = data;
         onUpgrade = upgradeAction;
         onUpgradeGems = upgradeWithGems;
         onSpeedUp = speedUp;
+        onCancel = cancel;
+        cancelConfirm = false;
         shownSpeedUpCost = -1;
 
         badge.sprite = data.icon;
@@ -167,6 +183,9 @@ public class UpgradePopup : MonoBehaviour
 
         bool gemsOffered = offer && onUpgradeGems != null && data.gemCost > 0;
         gemButton.button.gameObject.SetActive(gemsOffered || (isBuilding && onSpeedUp != null));
+        bool cancelOffered = isBuilding && onCancel != null;
+        cancelButton.gameObject.SetActive(cancelOffered);
+        if (cancelOffered) UpdateCancelLabel();
 
         if (isMax)
         {
@@ -178,14 +197,33 @@ public class UpgradePopup : MonoBehaviour
         }
         else if (isBuilding)
         {
-            // Odpočet stavby: [DOKONČIŤ drahokam N] [ZAVRIEŤ]
+            // Odpočet stavby: [DOKONČIŤ drahokam N] [ZRUŠIŤ STAVBU] [ZAVRIEŤ]
             panel.sizeDelta = new Vector2(PanelWidth, PanelHeightBuilding);
             SetNoteY(NoteYBuilding);
             GameTextView.Set(gemButton.prefix, () => GameText.Get("finish"));
-            gemButton.rect.anchoredPosition = new Vector2(-145f, ButtonYBuilding);
-            gemButton.rect.sizeDelta = new Vector2(WideButton, ButtonHeight);
-            closeRect.anchoredPosition = new Vector2(onSpeedUp != null ? 145f : 0f, ButtonYBuilding);
-            closeRect.sizeDelta = new Vector2(WideButton, ButtonHeight);
+            bool speedUpOffered = onSpeedUp != null;
+            gemButton.prefix.fontSize = speedUpOffered && cancelOffered ? 22 : 26;   // 3 tlačidlá = užšie
+            if (speedUpOffered && cancelOffered)
+            {
+                gemButton.rect.anchoredPosition = new Vector2(-224f, ButtonYBuilding);
+                gemButton.rect.sizeDelta = new Vector2(NarrowButton, ButtonHeight);
+                SetButton(cancelButton, new Vector2(0f, ButtonYBuilding), NarrowButton);
+                closeRect.anchoredPosition = new Vector2(224f, ButtonYBuilding);
+                closeRect.sizeDelta = new Vector2(NarrowButton, ButtonHeight);
+            }
+            else if (speedUpOffered || cancelOffered)
+            {
+                gemButton.rect.anchoredPosition = new Vector2(-145f, ButtonYBuilding);
+                gemButton.rect.sizeDelta = new Vector2(WideButton, ButtonHeight);
+                SetButton(cancelButton, new Vector2(-145f, ButtonYBuilding), WideButton);
+                closeRect.anchoredPosition = new Vector2(145f, ButtonYBuilding);
+                closeRect.sizeDelta = new Vector2(WideButton, ButtonHeight);
+            }
+            else
+            {
+                closeRect.anchoredPosition = new Vector2(0f, ButtonYBuilding);
+                closeRect.sizeDelta = new Vector2(WideButton, ButtonHeight);
+            }
             UpdateBuilding();
         }
         else
@@ -206,6 +244,7 @@ public class UpgradePopup : MonoBehaviour
             {
                 // [POSTAVIŤ / VYLEPŠIŤ] [ZA drahokam N] [ZAVRIEŤ]
                 GameTextView.Set(gemButton.prefix, () => GameText.Get("for_cost"));
+                gemButton.prefix.fontSize = 26;
                 gemButton.value.text = Format(data.gemCost);
                 SetButton(upgradeButton, new Vector2(-224f, ButtonY), NarrowButton);
                 gemButton.rect.anchoredPosition = new Vector2(0f, ButtonY);
@@ -240,6 +279,8 @@ public class UpgradePopup : MonoBehaviour
         onUpgrade = null;
         onUpgradeGems = null;
         onSpeedUp = null;
+        onCancel = null;
+        cancelConfirm = false;
         if (root != null) root.SetActive(false);
     }
 
@@ -315,7 +356,8 @@ public class UpgradePopup : MonoBehaviour
 
         if (onSpeedUp == null)
         {
-            SetNote(waiting ? WaitingText : "", TitleColor);
+            if (cancelConfirm) SetNote(CancelQuestion(c), TitleColor);
+            else SetNote(waiting ? WaitingText : "", TitleColor);
             return;
         }
 
@@ -332,8 +374,62 @@ public class UpgradePopup : MonoBehaviour
         }
         SetGemButtonState(gemsOk && !done, gemsOk);
 
-        if (!gemsOk) SetNote(GameText.Get("missing_gems_amount", Format(cost - gems)), ShortColor);
+        if (cancelConfirm) SetNote(CancelQuestion(c), TitleColor);
+        else if (!gemsOk) SetNote(GameText.Get("missing_gems_amount", Format(cost - gems)), ShortColor);
         else SetNote(waiting ? WaitingText : "", TitleColor);
+    }
+
+    // ---------- FR-23: zrušenie stavby ----------
+
+    // Prvé ťuknutie = otázka (čo sa vráti), druhé ťuknutie = zrušenie stavby.
+    void OnCancelClicked()
+    {
+        if (onCancel == null || !info.IsBuilding) return;
+        if (!cancelConfirm)
+        {
+            cancelConfirm = true;
+            UpdateCancelLabel();
+            UpdateBuilding();
+            return;
+        }
+
+        var cancel = onCancel;
+        cancelConfirm = false;
+        cancel();   // budova stavbu zruší, vráti zdroje a okno zavrie
+    }
+
+    void UpdateCancelLabel()
+    {
+        GameTextView.Set(cancelText, () => cancelConfirm
+            ? L("cancel_construction_confirm", "ÁNO, ZRUŠIŤ", "YES, CANCEL")
+            : L("cancel_construction", "ZRUŠIŤ STAVBU", "CANCEL BUILD"));
+    }
+
+    // "Naozaj zrušiť stavbu? Vrátime ti – mince: 80, energia: 10"
+    static string CancelQuestion(Construction c)
+    {
+        var parts = new System.Collections.Generic.List<string>();
+        if (c.paidCoins > 0) parts.Add(L("refund_coins", "mince: {0}", "coins: {0}", Format(c.paidCoins)));
+        if (c.paidEnergy > 0) parts.Add(L("refund_energy", "energia: {0}", "energy: {0}", Format(c.paidEnergy)));
+        if (c.paidGems > 0) parts.Add(L("refund_gems", "drahokamy: {0}", "gems: {0}", Format(c.paidGems)));
+        if (parts.Count == 0) return L("cancel_construction_question", "Naozaj zrušiť stavbu?", "Really cancel the build?");
+        return L("cancel_construction_refund", "Naozaj zrušiť stavbu? Vrátime ti – {0}", "Really cancel the build? You get back – {0}",
+                 string.Join(", ", parts));
+    }
+
+    // Text z tabuľky GameTexts; ak tam kľúč ešte nie je, použije sa slovenský / anglický text podľa jazyka hry.
+    static string L(string key, string sk, string en, params object[] args)
+    {
+        string fallback = IsEnglish() ? en : sk;
+        if (args != null && args.Length > 0) fallback = string.Format(fallback, args);
+        return GameText.GetOr(key, fallback, args);
+    }
+
+    static bool IsEnglish()
+    {
+        if (LocalizationSettings.InitializationOperation.IsDone && LocalizationSettings.SelectedLocale != null)
+            return LocalizationSettings.SelectedLocale.Identifier.Code.StartsWith("en", StringComparison.Ordinal);
+        return PlayerPrefs.GetString(GameText.PreferenceKey, "sk") == "en";
     }
 
     void SetNote(string message, Color color)
@@ -540,6 +636,14 @@ public class UpgradePopup : MonoBehaviour
         gemButton = CreateGemButton(panel);
         gemButton.button.onClick.AddListener(OnGemClicked);
         gemButton.button.gameObject.SetActive(false);
+
+        // FR-23: zrušenie stavby (červené)
+        cancelButton = CreateButton(panel, "CancelButton", "close", Sprites.Red, new Vector2(0f, ButtonYBuilding),
+            new Color(0.4f, 0.06f, 0.05f, 1f), out _, out cancelText);
+        cancelText.color = Color.white;
+        cancelText.fontSize = 22;
+        cancelButton.onClick.AddListener(OnCancelClicked);
+        cancelButton.gameObject.SetActive(false);
 
         root.SetActive(false);
     }
@@ -749,7 +853,7 @@ public class UpgradePopup : MonoBehaviour
     // internal: rovnaké sprity používa aj okno VIP hostí (VipInvitePopup, FR-31).
     internal static class Sprites
     {
-        static Sprite panel, bar, barShort, levelBox, levelBoxNext, green, gray, woodButton, arrow, purple;
+        static Sprite panel, bar, barShort, levelBox, levelBoxNext, green, gray, woodButton, arrow, purple, red;
 
         public static Sprite Panel => Get(ref panel, () => RoundRect(200, 200, 46f, 7f, Wood, WoodTop, Gold, GoldLight));
         public static Sprite Bar => Get(ref bar, () => RoundRect(280, 64, 30f, 4.5f, Wood, WoodTop, Gold, GoldLight));
@@ -771,6 +875,10 @@ public class UpgradePopup : MonoBehaviour
         public static Sprite Purple => Get(ref purple, () => RoundRect(120, 80, 20f, 4f,
             new Color(0.4f, 0.18f, 0.75f, 1f), new Color(0.6f, 0.36f, 0.95f, 1f),
             new Color(0.25f, 0.09f, 0.5f, 1f), new Color(0.25f, 0.09f, 0.5f, 1f)));
+        // FR-23: tlačidlo zrušenia stavby
+        public static Sprite Red => Get(ref red, () => RoundRect(120, 80, 20f, 4f,
+            new Color(0.72f, 0.14f, 0.12f, 1f), new Color(0.95f, 0.36f, 0.3f, 1f),
+            new Color(0.45f, 0.07f, 0.06f, 1f), new Color(0.45f, 0.07f, 0.06f, 1f)));
         public static Sprite Arrow => Get(ref arrow, () => ArrowSprite());
 
         // Pozor: projekt má vypnutý Domain Reload (Enter Play Mode Options), statické polia prežijú
