@@ -1,10 +1,12 @@
 // Unity: Tools > Tropical Resort > Apply Figma Look
-// Nastaví osvetlenie a post-processing v aktuálnej scéne tak, aby sa podobala návrhu z Figmy:
+// Natrvalo nastaví vzhľad podľa návrhu z Figmy v aktuálnej scéne a v nastaveniach projektu (hodnoty sú v FigmaLook.cs):
 //  - teplé slnko s mäkkými tieňmi (a dosah tieňov pre ortografickú kameru vo vzdialenosti ~70 m),
 //  - jemné "trojfarebné" ambientné svetlo (obloha / horizont / zem),
 //  - Global Volume s profilom FigmaLookProfile (Neutral tonemapping, jemný bloom, sýtosť, teplota, vinetácia),
 //  - post-processing a SMAA na hlavnej kamere, silnejšie SSAO v PC_Renderer.
-// Všetko sa dá vrátiť cez Undo (scéna) alebo ručne v Inspectore. Spúšťaj s otvorenou scénou StarterIsland.
+// StarterIsland ho už má uložený v sebe a v hre sa pri jeho chýbaní nastaví automaticky (FigmaLook.cs),
+// takže tento príkaz treba len pre novú scénu alebo keď sa nastavenie v scéne stratí.
+// Všetko sa dá vrátiť cez Undo (scéna) alebo ručne v Inspectore.
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
@@ -31,29 +33,7 @@ public static class FigmaLookSetup
             AssetDatabase.CreateAsset(profile, ProfilePath);
         }
 
-        var tonemapping = GetOrAdd<Tonemapping>(profile);
-        tonemapping.mode.Override(TonemappingMode.Neutral);
-
-        var bloom = GetOrAdd<Bloom>(profile);
-        bloom.threshold.Override(1.0f);
-        bloom.intensity.Override(0.35f);
-        bloom.scatter.Override(0.65f);
-        bloom.tint.Override(new Color(1f, 0.93f, 0.8f));
-
-        var color = GetOrAdd<ColorAdjustments>(profile);
-        color.postExposure.Override(0.15f);
-        color.contrast.Override(8f);
-        color.saturation.Override(14f);
-        color.colorFilter.Override(new Color(1f, 0.985f, 0.95f));
-
-        var wb = GetOrAdd<WhiteBalance>(profile);
-        wb.temperature.Override(7f);
-        wb.tint.Override(2f);
-
-        var vignette = GetOrAdd<Vignette>(profile);
-        vignette.intensity.Override(0.18f);
-        vignette.smoothness.Override(0.45f);
-
+        FigmaLook.ConfigureProfile(profile, component => AssetDatabase.AddObjectToAsset(component, profile));
         EditorUtility.SetDirty(profile);
 
         // ---------- 2) Global Volume v scéne ----------
@@ -62,7 +42,7 @@ public static class FigmaLookSetup
             if (v.isGlobal) { volume = v; break; }
         if (volume == null)
         {
-            var go = new GameObject("Global Volume (Figma Look)");
+            var go = new GameObject(FigmaLook.VolumeName);
             Undo.RegisterCreatedObjectUndo(go, "Apply Figma Look");
             volume = go.AddComponent<Volume>();
         }
@@ -77,9 +57,7 @@ public static class FigmaLookSetup
         {
             var data = cam.GetUniversalAdditionalCameraData();
             Undo.RecordObject(data, "Apply Figma Look");
-            data.renderPostProcessing = true;
-            data.antialiasing = AntialiasingMode.SubpixelMorphologicalAntiAliasing;
-            data.antialiasingQuality = AntialiasingQuality.High;
+            FigmaLook.ApplyCamera(cam);
             EditorUtility.SetDirty(data);
         }
         else Debug.LogWarning("Figma Look: v scéne nie je kamera s tagom MainCamera.");
@@ -89,19 +67,12 @@ public static class FigmaLookSetup
         {
             if (light.type != LightType.Directional) continue;
             Undo.RecordObject(light, "Apply Figma Look");
-            light.color = new Color(1f, 0.93f, 0.8f);
-            light.intensity = 1.25f;
-            light.shadows = LightShadows.Soft;
-            light.shadowStrength = 0.7f;
+            FigmaLook.ApplySun(light);
             EditorUtility.SetDirty(light);
         }
 
         // ---------- 5) Ambientné svetlo ----------
-        RenderSettings.ambientMode = AmbientMode.Trilight;
-        RenderSettings.ambientSkyColor = new Color(0.62f, 0.76f, 0.88f);
-        RenderSettings.ambientEquatorColor = new Color(0.62f, 0.66f, 0.6f);
-        RenderSettings.ambientGroundColor = new Color(0.46f, 0.41f, 0.33f);
-        RenderSettings.ambientIntensity = 1f;
+        FigmaLook.ApplyAmbient();
 
         // ---------- 6) Tiene: dosah pre vzdialenú ortografickú kameru ----------
         foreach (var path in new[] { PcAsset, MobileAsset })
@@ -131,18 +102,6 @@ public static class FigmaLookSetup
         EditorSceneManager.MarkSceneDirty(scene);
         Selection.activeObject = volume.gameObject;
         Debug.Log("Figma Look: hotovo (Volume profil, kamera, slnko, ambient, tiene, SSAO). Ulož scénu.");
-    }
-
-    static T GetOrAdd<T>(VolumeProfile profile) where T : VolumeComponent
-    {
-        if (!profile.TryGet(out T component))
-        {
-            component = profile.Add<T>(true);
-            component.name = typeof(T).Name;
-            AssetDatabase.AddObjectToAsset(component, profile);
-        }
-        component.active = true;
-        return component;
     }
 
     static void SetFloat(SerializedObject so, string path, float value)

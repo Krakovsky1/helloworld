@@ -16,7 +16,7 @@ public static class StaffUiSprites
     public static readonly Color FreeColor = new Color(0.45f, 0.95f, 0.5f, 1f);
     public static readonly Color BusyColor = new Color(0.75f, 0.72f, 0.66f, 1f);
 
-    static Sprite panel, row, green, gray, woodButton, starFull, starEmpty, person, badge;
+    static Sprite panel, row, green, gray, woodButton, starFull, starEmpty, person, badge, chip;
 
     public static Sprite Panel => Get(ref panel, () => RoundRect(200, 200, 46f, 7f, Wood, WoodTop, Gold, GoldLight));
     public static Sprite Row => Get(ref row, () => RoundRect(120, 64, 18f, 2.5f,
@@ -33,6 +33,9 @@ public static class StaffUiSprites
     public static Sprite StarEmpty => Get(ref starEmpty, () => Star(new Color(0.35f, 0.27f, 0.18f, 1f), new Color(0.22f, 0.15f, 0.09f, 1f)));
     public static Sprite Person => Get(ref person, () => PersonIcon());
     public static Sprite Badge => Get(ref badge, () => Circle(new Color(0.85f, 0.2f, 0.16f, 1f), Color.white));
+    // krémový krúžok s tmavohnedým okrajom (ako ikonky budov H / R / B / P)
+    public static readonly Color ChipLetter = new Color(0.29f, 0.12f, 0.04f, 1f);
+    public static Sprite Chip => Get(ref chip, () => Circle(new Color(1f, 0.98f, 0.95f, 1f), ChipLetter));
 
     // Projekt má vypnutý Domain Reload: textúry sa po Play móde zničia, preto Unity "== null" (nie "??").
     static Sprite Get(ref Sprite cache, Func<Sprite> create)

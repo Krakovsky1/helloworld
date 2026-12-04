@@ -22,6 +22,11 @@ public class GuestServiceUI : MonoBehaviour
 
     private readonly List<GameObject> createdRows = new List<GameObject>();
 
+    // Nový vzhľad požiadaviek: výsuvný panel zľava (portrét hosťa, želanie, PRIRADIŤ, počet nevybavených).
+    [Header("Výsuvný panel požiadaviek")]
+    [SerializeField] private bool useRequestDrawer = true;
+    private GuestRequestDrawer drawer;
+
     // FR-14: personál po budovách (počet voľných zamestnancov, zmena obsadenia).
     private StaffRoster subscribedRoster;
 
@@ -32,10 +37,30 @@ public class GuestServiceUI : MonoBehaviour
 
         if (staffManager == null)
             staffManager = FindAnyObjectByType<StaffManager>();
+
+        if (useRequestDrawer)
+        {
+            drawer = GuestRequestDrawer.Create(serviceManager);
+
+            // pôvodný zoznam zo scény sa nahrádza výsuvným panelom
+            if (requestList != null)
+                requestList.gameObject.SetActive(false);
+            if (pendingRequestsCountText != null)
+                pendingRequestsCountText.gameObject.SetActive(false);
+        }
+    }
+
+    private void OnDestroy()
+    {
+        if (drawer != null)
+            Destroy(drawer.gameObject);
     }
 
     private void OnEnable()
     {
+        if (drawer != null)
+            drawer.SetVisible(true);
+
         if (serviceManager != null)
             serviceManager.OnRequestsChanged += RefreshUI;
 
@@ -82,6 +107,9 @@ public class GuestServiceUI : MonoBehaviour
         if (subscribedRoster != null)
             subscribedRoster.Changed -= RefreshUI;
         subscribedRoster = null;
+
+        if (drawer != null)
+            drawer.SetVisible(false);
     }
 
     private void RefreshUI()
@@ -93,6 +121,9 @@ public class GuestServiceUI : MonoBehaviour
 
     private void RefreshPendingRequestsCount()
     {
+        if (drawer != null)
+            return;   // počet nevybavených ukazuje krúžok na záložke panela
+
         if (pendingRequestsCountText == null || serviceManager == null)
             return;
 
@@ -118,6 +149,12 @@ public class GuestServiceUI : MonoBehaviour
 
     private void RefreshRequestList()
     {
+        if (drawer != null)
+        {
+            drawer.Refresh();
+            return;
+        }
+
         if (requestList == null || requestRowTemplate == null || serviceManager == null)
             return;
 

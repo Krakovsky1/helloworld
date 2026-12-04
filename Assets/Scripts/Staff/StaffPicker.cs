@@ -311,6 +311,7 @@ public class StaffPicker : MonoBehaviour
 
         row.choose = StaffUi.CreateButton(row.root.transform, "Choose", "", StaffUiSprites.Green, Vector2.zero, new Vector2(150f, 46f), 19,
                                           out row.chooseImage, out row.chooseText);
+        StaffUi.FitText(row.chooseText, 11, 10f, 8f);
         var cr = (RectTransform)row.choose.transform;
         cr.anchorMin = cr.anchorMax = new Vector2(1f, 0.5f);
         cr.pivot = new Vector2(1f, 0.5f);

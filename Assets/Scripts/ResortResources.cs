@@ -12,7 +12,7 @@ public class ResortResources : MonoBehaviour
 
     [SerializeField] int coins = 1000;
     [Tooltip("FR-29: prémiová mena (drahokamy) na začiatku hry")]
-    [SerializeField] int gems = 50;
+    [SerializeField] int gems = 999;
     [SerializeField] int energy = 50;
     [Tooltip("Najviac energie, ktorú môže hráč mať (HUD ukazuje napr. 45/50)")]
     [SerializeField] int maxEnergy = 50;
