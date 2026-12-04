@@ -23,6 +23,9 @@ public class GuestWaveUI : MonoBehaviour
     [Header("Reward References")]
     [SerializeField] private WaveRewardManager rewardManager;
     [SerializeField] private GameObject rewardPanel;
+    // Nové okno výsledku vlny (obslúžené požiadavky, hodnotenie, odmena, VYZDVIHNÚŤ).
+    // Vypni, ak chceš späť pôvodný RewardPanel zo scény.
+    [SerializeField] private bool useResultPopup = true;
     [SerializeField] private TMP_Text roomRewardText;
     [SerializeField] private TMP_Text relaxRewardText;
     [SerializeField] private TMP_Text foodRewardText;
@@ -41,6 +44,7 @@ public class GuestWaveUI : MonoBehaviour
 
     private int currentWaveGuestCount;
     private GuestWaveArrivalPopup arrivalPopup;
+    private GuestWaveResultPopup resultPopup;
     private bool waveDecisionMade;
 
     // FR-39: obnova rozohranej vlny z uloženej hry (zostávajúci čas pobytu / cooldownu).
@@ -112,6 +116,9 @@ public class GuestWaveUI : MonoBehaviour
         if (useArrivalPopup)
             arrivalPopup = GuestWaveArrivalPopup.Create(AcceptAll, RejectAll);
 
+        if (useResultPopup)
+            resultPopup = GuestWaveResultPopup.Create(ClaimRewards);
+
         if (guestServiceManager == null)
             guestServiceManager = FindAnyObjectByType<GuestServiceManager>();
 
@@ -137,6 +144,9 @@ public class GuestWaveUI : MonoBehaviour
 
         if (rewardPanel != null)
             rewardPanel.SetActive(false);
+
+        if (resultPopup != null)
+            resultPopup.Hide();
 
         if (guestRowTemplate != null)
             guestRowTemplate.SetActive(false);
@@ -194,6 +204,9 @@ public class GuestWaveUI : MonoBehaviour
     {
         if (arrivalPopup != null)
             Destroy(arrivalPopup.gameObject);
+
+        if (resultPopup != null)
+            Destroy(resultPopup.gameObject);
     }
 
     private void OnDisable()
@@ -235,6 +248,9 @@ public class GuestWaveUI : MonoBehaviour
 
         if (rewardPanel != null)
             rewardPanel.SetActive(false);
+
+        if (resultPopup != null)
+            resultPopup.Hide();
 
         if (guestCountText != null)
             GameTextView.Set(guestCountText, () => GameText.Get("guest_count", currentWaveGuestCount));
@@ -387,7 +403,10 @@ public class GuestWaveUI : MonoBehaviour
         RefreshRewardPanel();
 
         if (rewardPanel != null)
-            rewardPanel.SetActive(true);
+            rewardPanel.SetActive(resultPopup == null);
+
+        if (resultPopup != null)
+            resultPopup.Show(rewardManager, guestServiceManager);
 
         Debug.Log(
             "GuestWaveUI: Zobrazujem vÃ½sledky vlny."
@@ -485,6 +504,9 @@ public class GuestWaveUI : MonoBehaviour
         {
             if (rewardPanel != null)
                 rewardPanel.SetActive(false);
+
+            if (resultPopup != null)
+                resultPopup.Hide();
 
             Debug.Log(
                 "GuestWaveUI: HrÃ¡Ä si vyzdvihol odmeny."
