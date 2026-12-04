@@ -9,6 +9,9 @@ public class GuestWaveUI : MonoBehaviour
     [SerializeField] private GuestWaveManager waveManager;
     [SerializeField] private GuestStayTimer guestStayTimer;
     [SerializeField] private GameObject panel;
+    // Nové okno príchodu vlny (náhľad hostí + požiadavka, PRIJAŤ / ODMIETNUŤ, scroll).
+    // Vypni, ak chceš späť pôvodný panel zo scény.
+    [SerializeField] private bool useArrivalPopup = true;
     [SerializeField] private Transform guestList;
     [SerializeField] private GameObject guestRowTemplate;
     [SerializeField] private TMP_Text guestCountText;
@@ -37,6 +40,7 @@ public class GuestWaveUI : MonoBehaviour
         new Dictionary<GameObject, GuestRowUI>();
 
     private int currentWaveGuestCount;
+    private GuestWaveArrivalPopup arrivalPopup;
     private bool waveDecisionMade;
 
     // FR-39: obnova rozohranej vlny z uloženej hry (zostávajúci čas pobytu / cooldownu).
@@ -67,6 +71,9 @@ public class GuestWaveUI : MonoBehaviour
                 if (panel != null)
                     panel.SetActive(false);
 
+                if (arrivalPopup != null)
+                    arrivalPopup.Hide();
+
                 OnGuestStayTimerFinished();
             }
         }
@@ -86,6 +93,9 @@ public class GuestWaveUI : MonoBehaviour
         if (panel != null)
             panel.SetActive(false);
 
+        if (arrivalPopup != null)
+            arrivalPopup.Hide();
+
         HideGuestServicePanel();
 
         if (guestStayTimer != null)
@@ -99,6 +109,9 @@ public class GuestWaveUI : MonoBehaviour
 
     private void Awake()
     {
+        if (useArrivalPopup)
+            arrivalPopup = GuestWaveArrivalPopup.Create(AcceptAll, RejectAll);
+
         if (guestServiceManager == null)
             guestServiceManager = FindAnyObjectByType<GuestServiceManager>();
 
@@ -113,6 +126,9 @@ public class GuestWaveUI : MonoBehaviour
 
         if (panel != null)
             panel.SetActive(false);
+
+        if (arrivalPopup != null)
+            arrivalPopup.Hide();
 
         HideGuestServicePanel();
 
@@ -174,6 +190,12 @@ public class GuestWaveUI : MonoBehaviour
         }
     }
 
+    private void OnDestroy()
+    {
+        if (arrivalPopup != null)
+            Destroy(arrivalPopup.gameObject);
+    }
+
     private void OnDisable()
     {
         if (waveManager != null)
@@ -206,7 +228,10 @@ public class GuestWaveUI : MonoBehaviour
         HideGuestServicePanel();
 
         if (panel != null)
-            panel.SetActive(true);
+            panel.SetActive(arrivalPopup == null);
+
+        if (arrivalPopup != null)
+            arrivalPopup.Show(guests);
 
         if (rewardPanel != null)
             rewardPanel.SetActive(false);
@@ -264,6 +289,9 @@ public class GuestWaveUI : MonoBehaviour
         if (panel != null)
             panel.SetActive(false);
 
+        if (arrivalPopup != null)
+            arrivalPopup.Hide();
+
         // Obsluha sa sprÃ­stupnÃ­ aÅ¾ po ÃºspeÅ¡nom prijatÃ­ vlny.
         ShowGuestServicePanel();
 
@@ -298,6 +326,9 @@ public class GuestWaveUI : MonoBehaviour
 
         if (panel != null)
             panel.SetActive(false);
+
+        if (arrivalPopup != null)
+            arrivalPopup.Hide();
 
         HideGuestServicePanel();
 
