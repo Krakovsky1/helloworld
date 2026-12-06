@@ -4,12 +4,28 @@ using UnityEngine;
 [RequireComponent(typeof(GuestNeeds))]
 public class GuestNeedsGenerator : MonoBehaviour
 {
-    [Header("Generation interval")]
-    [SerializeField] private float minIntervalSeconds = 20f;
-    [SerializeField] private float maxIntervalSeconds = 60f;
+    // Požiadavky chodia o niečo pomalšie (predtým 20-60 s, VIP 10-25 s).
+    [Header("Generation interval - normal guests")]
+    [SerializeField] private float minIntervalSeconds = 30f;
+    [SerializeField] private float maxIntervalSeconds = 75f;
+
+    [Header("Generation interval - VIP guests")]
+    [SerializeField] private float vipMinIntervalSeconds = 15f;
+    [SerializeField] private float vipMaxIntervalSeconds = 35f;
+
+    [Header("VIP special needs")]
+    [Range(0f, 1f)]
+    [SerializeField] private float vipDoubleNeedChance = 0.6f;
 
     private GuestNeeds guestNeeds;
     private Coroutine generationRoutine;
+    private float nextNeedAt = -1f;
+
+    // FR-39: o koľko sekúnd príde ďalšia potreba (-1 = generátor nebeží).
+    public float SecondsToNextNeed =>
+        generationRoutine != null && nextNeedAt >= 0f
+            ? Mathf.Max(0f, nextNeedAt - Time.time)
+            : -1f;
 
     private readonly GuestNeedType[] availableNeeds =
     {
@@ -35,6 +51,19 @@ public class GuestNeedsGenerator : MonoBehaviour
         generationRoutine = StartCoroutine(GenerateNeedsOverTime());
     }
 
+    // FR-39: pokračovanie po načítaní uloženej hry - bez okamžitej novej potreby,
+    // prvá ďalšia príde o firstDelay sekúnd (ako pred uložením).
+    public void ResumeGenerating(float firstDelay)
+    {
+        if (generationRoutine != null)
+            return;
+
+        if (guestNeeds == null)
+            guestNeeds = GetComponent<GuestNeeds>();
+
+        generationRoutine = StartCoroutine(GenerateNeedsOverTime(firstDelay));
+    }
+
     public void StopGenerating()
     {
         if (generationRoutine == null)
@@ -42,19 +71,38 @@ public class GuestNeedsGenerator : MonoBehaviour
 
         StopCoroutine(generationRoutine);
         generationRoutine = null;
+        nextNeedAt = -1f;
     }
 
-    private IEnumerator GenerateNeedsOverTime()
+    private IEnumerator GenerateNeedsOverTime(float firstDelay = -1f)
     {
         while (true)
         {
-            float min = Mathf.Max(1f, minIntervalSeconds);
-            float max = Mathf.Max(min, maxIntervalSeconds);
-            float interval = Random.Range(min, max);
+            bool isVip = IsVipGuest();
+
+            float min = isVip ? vipMinIntervalSeconds : minIntervalSeconds;
+            float max = isVip ? vipMaxIntervalSeconds : maxIntervalSeconds;
+
+            min = Mathf.Max(1f, min);
+            max = Mathf.Max(min, max);
+
+            float interval = firstDelay >= 0f
+                ? firstDelay
+                : Random.Range(min, max);
+
+            firstDelay = -1f;
+            nextNeedAt = Time.time + interval;
 
             yield return new WaitForSeconds(interval);
             GenerateRandomNeed();
         }
+    }
+
+    private bool IsVipGuest()
+    {
+        // Marker môže byť na tom istom objekte alebo na nadradenom objekte hosťa.
+        return GetComponent<VipGuestMarker>() != null ||
+               GetComponentInParent<VipGuestMarker>() != null;
     }
 
     private void GenerateRandomNeed()
@@ -62,11 +110,44 @@ public class GuestNeedsGenerator : MonoBehaviour
         if (guestNeeds == null || availableNeeds.Length == 0)
             return;
 
-        int randomIndex = Random.Range(0, availableNeeds.Length);
-        GuestNeedType selectedNeed = availableNeeds[randomIndex];
+        // VIP má častejšie viacero potrieb naraz.
+        // Každá potreba sa pridá samostatne, takže GuestServiceManager
+        // vytvorí samostatnú požiadavku pre každú službu.
+        if (IsVipGuest() && Random.value < vipDoubleNeedChance &&
+            CanBeServed(GuestNeedType.Food) && CanBeServed(GuestNeedType.Drink))
+        {
+            guestNeeds.AddNeed(GuestNeedType.Food);
+            guestNeeds.AddNeed(GuestNeedType.Drink);
 
-        // Opakovanie rovnakého typu potreby je povolené.
+            Debug.Log($"VIP {gameObject.name} dostal súčasne potreby Food + Drink.");
+            return;
+        }
+
+        // Len potreby, ktoré sa dajú splniť - napr. Relax až keď je postavený bazén alebo wellness.
+        var possible = new System.Collections.Generic.List<GuestNeedType>();
+        foreach (GuestNeedType type in availableNeeds)
+            if (CanBeServed(type)) possible.Add(type);
+
+        if (possible.Count == 0)
+            return;
+
+        GuestNeedType selectedNeed = possible[Random.Range(0, possible.Count)];
         guestNeeds.AddNeed(selectedNeed);
+    }
+
+    // Dá sa potreba splniť? Musí byť postavená aspoň jedna budova, ktorá ju obsluhuje
+    // (Room -> Hotel, Food -> Reštaurácia, Drink -> Bar, Relax -> Bazén alebo Wellness).
+    private static bool CanBeServed(GuestNeedType type)
+    {
+        StaffRoster roster = StaffRoster.Instance;
+        if (roster == null)
+            return true;   // bez personálu po budovách sa neobmedzuje (pôvodné správanie)
+
+        foreach (string building in StaffRoster.BuildingsFor(type))
+            if (roster.IsBuildingAvailable(building))
+                return true;
+
+        return false;
     }
 
     private void OnDestroy()

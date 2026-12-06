@@ -3,10 +3,16 @@ using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.UI;
 
-// Ikonky nad budovami na ostrove. Klik na ikonku = upgrade budovy na model ďalšej úrovne
+// Ikonky nad budovami na ostrove. Klik na ikonku otvorí okno ponuky vylepšenia (FR-22, UpgradePopup)
+// s cenou a úrovňou; tlačidlo VYLEPŠIŤ zmení budovu na model ďalšej úrovne
 // (napr. BeachHotel_L1 -> BeachHotel_L2). Upgrade stojí mince a energiu (ResortResources).
 // Budovy sa v scéne hľadajú podľa mena modelu medzi koreňovými objektmi scény,
 // takže netreba nič ručne priraďovať na budovy.
+// FR-29: vylepšenie sa dá zaplatiť aj drahokamami (namiesto mincí) a trvá nejaký čas (BuildTimers).
+// Počas stavby ikonka ukazuje odpočet; klik otvorí okno s možnosťou okamžite dokončiť za drahokamy.
+// Nový model sa objaví až po dokončení stavby.
+// FR-23: prebiehajúcu stavbu sa dá zrušiť (tlačidlo ZRUŠIŤ STAVBU v okne odpočtu) - budova ostane
+//        na pôvodnej úrovni a hráč dostane späť všetko, čo za stavbu zaplatil.
 public class BuildingUpgradeManager : MonoBehaviour
 {
     [Serializable]
@@ -31,6 +37,8 @@ public class BuildingUpgradeManager : MonoBehaviour
     [SerializeField] float iconSize = 78f;
     [Tooltip("O koľko metrov nad strechou budovy sa ikonka zobrazí")]
     [SerializeField] float heightAboveBuilding = 0.8f;
+    [Tooltip("Posun ikonky na obrazovke (px pri 1920x1080), záporné = nižšie")]
+    [SerializeField] float iconOffsetY = -22f;
 
     static readonly Color TextColor = new Color(1f, 0.97f, 0.88f, 1f);
     static readonly Color ShortColor = new Color(1f, 0.42f, 0.38f, 1f);
@@ -51,11 +59,20 @@ public class BuildingUpgradeManager : MonoBehaviour
         public Vector3 anchor;
         public float punch;
         public float shake;
+        public Construction construction;   // FR-29: prebiehajúca stavba (null = nestavia sa)
+        public string shownLabel;
     }
 
     readonly List<Building> buildings = new List<Building>();
     Canvas canvas;
     Camera cam;
+    UpgradePopup popup;
+
+    // Hlavná budova: žiadna iná budova (ani bazén) nesmie mať vyššiu úroveň ako hotel.
+    public const string HotelLabel = "Hotel";
+
+    // Veľkosť ikoniek H / R / B (aby mali ostatné ikonky na ostrove, napr. bazén, rovnakú veľkosť).
+    public float IconSize => iconSize;
 
     // Aktuálna úroveň budovy podľa názvu typu (napr. "Hotel"): 1 = Level 1. Vráti 0, ak sa budova nenašla.
     public int GetLevel(string label)
@@ -63,6 +80,35 @@ public class BuildingUpgradeManager : MonoBehaviour
         foreach (var b in buildings)
             if (b.instance != null && b.type.label == label) return b.level + 1;
         return 0;
+    }
+
+    // Úroveň hotela (hlavnej budovy); 0 ak sa hotel nenašiel.
+    public int HotelLevel => GetLevel(HotelLabel);
+
+    // Najvyššia úroveň budovy (počet modelov v Inspectore); 0 ak sa budova nenašla.
+    public int GetMaxLevel(string label)
+    {
+        foreach (var b in buildings)
+            if (b.instance != null && b.type.label == label)
+                return b.type.levels != null ? b.type.levels.Length : 1;
+        return 0;
+    }
+
+    // Ak budova (okrem hotela) nemôže ísť na úroveň targetLevel, vráti dôvod pre hráča; inak null.
+    public string LevelLimitReason(string label, int targetLevel)
+    {
+        if (label == HotelLabel) return null;
+        int hotel = HotelLevel;
+        if (hotel < 1 || targetLevel <= hotel) return null;
+        return "Najprv vylepši Hotel na Level " + targetLevel;
+    }
+
+    // Ikonka budovy (H / R / B) nad budovou - napr. aby sa vedľa nej dala zarovnať ikonka personálu.
+    public RectTransform GetIconRect(string label)
+    {
+        foreach (var b in buildings)
+            if (b.instance != null && b.type.label == label) return b.root;
+        return null;
     }
 
     // Aktuálny objekt budovy v scéne (po upgrade je to nový model). Vráti null, ak sa budova nenašla.
@@ -82,6 +128,7 @@ public class BuildingUpgradeManager : MonoBehaviour
         }
 
         BuildCanvas();
+        popup = UpgradePopup.Create(transform);
 
         foreach (var root in gameObject.scene.GetRootGameObjects())
         {
@@ -152,7 +199,7 @@ public class BuildingUpgradeManager : MonoBehaviour
         colors.highlightedColor = new Color(1f, 0.95f, 0.8f, 1f);
         colors.pressedColor = new Color(0.8f, 0.75f, 0.65f, 1f);
         button.colors = colors;
-        button.onClick.AddListener(() => Upgrade(b));
+        button.onClick.AddListener(() => OpenPopup(b));
 
         // úroveň pod ikonkou
         b.levelText = CreateText(icon.transform, "Level", 22, TextAnchor.UpperCenter);
@@ -241,8 +288,10 @@ public class BuildingUpgradeManager : MonoBehaviour
 
     static void UpdateLabel(Building b)
     {
-        bool isMax = b.level + 1 >= b.type.levels.Length;
-        b.levelText.text = (isMax ? "MAX Level" : ("Level " + (b.level + 1)));
+        // Pod ikonkou sa úroveň nepíše (je v okne vylepšenia); text sa ukáže len počas stavby (odpočet).
+        b.levelText.text = "";
+        b.levelText.color = TextColor;
+        b.shownLabel = null;
         //b.costRow.SetActive(!isMax);
         b.costRow.SetActive(false);
         b.coinCost = CostAt(b.type.upgradeCoins, b.level);
@@ -268,16 +317,90 @@ public class BuildingUpgradeManager : MonoBehaviour
         b.energyText.color = energyOk ? TextColor : ShortColor;
     }
 
-    void Upgrade(Building b)
+    // FR-22: klik na ikonku -> okno s cenou a úrovňou. Upgrade sa spraví až tlačidlom VYLEPŠIŤ.
+    // FR-29: počas stavby okno ukazuje odpočet a tlačidlo DOKONČIŤ za drahokamy.
+    void OpenPopup(Building b)
     {
         if (b.instance == null) return;
+        if (popup == null) popup = UpgradePopup.Create(transform);
+        if (popup.IsOpen) return;
+
+        var icon = b.root != null ? b.root.GetComponent<Image>() : null;
+        var info = new UpgradePopup.Info
+        {
+            nameNominative = DisplayName(b.type.label, false),
+            nameAccusative = DisplayName(b.type.label, true),
+            icon = icon != null ? icon.sprite : null,
+            level = b.level + 1,
+            maxLevel = b.type.levels != null ? b.type.levels.Length : 1,
+            coinCost = b.coinCost,
+            energyCost = b.energyCost,
+            // Počas vlny sa stavať nedá; inak platí limit úrovne podľa hotela.
+            blockedReason = GuestWaveManager.BuildLockReason() ?? LevelLimitReason(b.type.label, b.level + 2),
+            gemCost = BuildTimers.GemPrice(b.coinCost, b.energyCost),
+            buildSeconds = BuildTimers.DurationSeconds(b.level + 2),
+            construction = b.construction,
+        };
+
+        if (b.construction != null)
+        {
+            popup.Show(info, null, null, () => SpeedUp(b), () => CancelUpgrade(b));
+            return;
+        }
+
+        popup.Show(info, () => OnBuyClicked(b, false), () => OnBuyClicked(b, true), null);
+    }
+
+    // Po zaplatení sa okno prepne na odpočet stavby (s možnosťou urýchlenia).
+    void OnBuyClicked(Building b, bool withGems)
+    {
+        if (StartUpgrade(b, withGems))
+        {
+            popup.Close();
+            if (b.construction != null) OpenPopup(b);
+        }
+        else popup.Refresh();
+    }
+
+    // Slovenský názov budovy do okna (label v Inspectore je "Hotel" / "Restaurant" / "Bar").
+    static string DisplayName(string label, bool accusative)
+    {
+        switch (label)
+        {
+            case "Restaurant": return accusative ? "Reštauráciu" : "Reštaurácia";
+            case "Bar": return "Plážový bar";
+            default: return label;
+        }
+    }
+
+    // FR-29: Zaplatí vylepšenie (mincami alebo drahokamami + energia) a spustí stavbu na čas.
+    // Vráti true, ak sa stavba začala (alebo hneď dokončila, ak trvá 0 s).
+    bool StartUpgrade(Building b, bool withGems)
+    {
+        if (b.instance == null || b.construction != null) return false;
 
         int nextIndex = b.level + 1;
         if (nextIndex >= b.type.levels.Length || b.type.levels[nextIndex] == null)
         {
             b.punch = 1f;
             Debug.Log(b.type.label + ": už je na maximálnej úrovni (" + (b.level + 1) + ").");
-            return;
+            return false;
+        }
+
+        string waveLock = GuestWaveManager.BuildLockReason();
+        if (waveLock != null)
+        {
+            b.shake = 1f;
+            Debug.Log(b.type.label + ": " + waveLock);
+            return false;
+        }
+
+        string limit = LevelLimitReason(b.type.label, nextIndex + 1);
+        if (limit != null)
+        {
+            b.shake = 1f;
+            Debug.Log(b.type.label + ": " + limit + " (žiadna budova nesmie mať vyššiu úroveň ako hotel).");
+            return false;
         }
 
         var res = ResortResources.Instance;
@@ -285,18 +408,97 @@ public class BuildingUpgradeManager : MonoBehaviour
         {
             b.shake = 1f;
             Debug.LogWarning("BuildingUpgradeManager: v scéne nie je ResortResources, upgrade sa nedá zaplatiť.");
-            return;
+            return false;
         }
 
-        if (!res.TrySpend(b.coinCost, b.energyCost))
+        int gemCost = BuildTimers.GemPrice(b.coinCost, b.energyCost);
+        // Pri platbe drahokamami sa energia neplatí (drahokamy sú preto drahšie).
+        bool paid = withGems ? res.TrySpendGems(gemCost) : res.TrySpend(b.coinCost, b.energyCost);
+        if (!paid)
         {
             b.shake = 1f;
-            Debug.Log(b.type.label + ": nedostatok zdrojov. Treba " + b.coinCost + " mincí a " + b.energyCost +
-                      " energie, máš " + res.Coins + " a " + res.Energy + ".");
+            if (withGems)
+                Debug.Log(b.type.label + ": nedostatok drahokamov. Treba " + gemCost + ", máš " + res.Gems + ".");
+            else
+                Debug.Log(b.type.label + ": nedostatok zdrojov. Treba " + b.coinCost + " mincí a " + b.energyCost +
+                          " energie, máš " + res.Coins + " a " + res.Energy + ".");
+            return false;
+        }
+
+        int targetLevel = nextIndex + 1;
+        int seconds = BuildTimers.DurationSeconds(targetLevel);
+        Debug.Log(b.type.label + ": stavba Level " + targetLevel + " začala (" + BuildTimers.FormatDuration(seconds) + ", -" +
+                  (withGems ? gemCost + " drahokamov" : b.coinCost + " mincí, -" + b.energyCost + " energie") + ")");
+
+        b.construction = withGems
+            ? new Construction(targetLevel, seconds).WithPayment(0, 0, gemCost)
+            : new Construction(targetLevel, seconds).WithPayment(b.coinCost, b.energyCost, 0);
+        b.punch = 1f;
+        if (b.construction.IsDone) CompleteUpgrade(b);
+        SaveManager.RequestSave();   // FR-39: začiatok stavby
+        return true;
+    }
+
+    // FR-29: Okamžité dokončenie stavby za drahokamy.
+    void SpeedUp(Building b)
+    {
+        var c = b.construction;
+        if (c == null) return;
+
+        int cost = c.SpeedUpCost;
+        var res = ResortResources.Instance;
+        if (res == null || !res.TrySpendGems(cost))
+        {
+            b.shake = 1f;
+            popup.Refresh();
             return;
         }
 
-        var next = b.type.levels[nextIndex];
+        Debug.Log(b.type.label + ": stavba urýchlená za " + cost + " drahokamov.");
+        CompleteUpgrade(b);
+    }
+
+    // FR-23: Zrušenie prebiehajúcej stavby. Budova ostane na pôvodnej úrovni,
+    // hráč dostane späť zaplatené mince a energiu (alebo drahokamy).
+    void CancelUpgrade(Building b)
+    {
+        var c = b.construction;
+        if (c == null) return;
+
+        b.construction = null;
+        if (popup != null && popup.IsShowing(c)) popup.Close();
+        c.Refund();
+
+        if (b.instance != null) UpdateLabel(b);   // zmaže odpočet pod ikonkou
+        Debug.Log(b.type.label + ": stavba Level " + c.targetLevel + " zrušená, vrátené " + c.paidCoins + " mincí, " +
+                  c.paidEnergy + " energie, " + c.paidGems + " drahokamov.");
+        SaveManager.RequestSave();   // FR-39: zrušenie stavby
+    }
+
+    // Stavba je hotová: vymení model za ďalšiu úroveň.
+    void CompleteUpgrade(Building b)
+    {
+        var c = b.construction;
+        b.construction = null;
+        if (popup != null && popup.IsShowing(c)) popup.Close();
+        if (b.instance == null) return;
+
+        int nextIndex = b.level + 1;
+        if (!SwapToLevel(b, nextIndex)) return;
+
+        b.punch = 1f;
+        Debug.Log(b.type.label + ": stavba hotová - úroveň " + (b.level + 1) + "/" + b.type.levels.Length);
+        SaveManager.RequestSave();   // FR-39: koniec stavby
+    }
+
+    // Vymení model budovy za úroveň levelIndex (0 = Level 1). Vráti false, ak model chýba.
+    bool SwapToLevel(Building b, int levelIndex)
+    {
+        if (b.instance == null || b.type.levels == null) return false;
+        if (levelIndex < 0 || levelIndex >= b.type.levels.Length || b.type.levels[levelIndex] == null) return false;
+        if (levelIndex == b.level) return true;
+
+        var next = b.type.levels[levelIndex];
         var old = b.instance.transform;
         var upgraded = Instantiate(next, old.position, old.rotation, old.parent);
         upgraded.name = next.name;
@@ -304,23 +506,91 @@ public class BuildingUpgradeManager : MonoBehaviour
         Destroy(b.instance);
 
         b.instance = upgraded;
-        b.level = nextIndex;
+        b.level = levelIndex;
         b.anchor = AnchorFor(upgraded);
-        b.punch = 1f;
         UpdateLabel(b);
-        Debug.Log(b.type.label + ": upgrade na úroveň " + (b.level + 1) + "/" + b.type.levels.Length +
-                  " (-" + (CostAt(b.type.upgradeCoins, nextIndex - 1)) + " mincí, -" +
-                  (CostAt(b.type.upgradeEnergy, nextIndex - 1)) + " energie)");
+        return true;
     }
+
+    // ---------------------------------------------------------------- FR-39: uloženie hry
+
+    // Úrovne a prebiehajúce stavby všetkých budov (Hotel, Restaurant, Bar).
+    public void CaptureSave(List<BuildingSave> into)
+    {
+        foreach (var b in buildings)
+        {
+            if (b.instance == null) continue;
+            var save = new BuildingSave { label = b.type.label, level = b.level + 1 };
+            if (b.construction != null)
+            {
+                save.constructionTarget = b.construction.targetLevel;
+                save.constructionDuration = b.construction.duration;
+                save.constructionEndUnix = b.construction.EndUnixForSave;
+                save.constructionPaidCoins = b.construction.paidCoins;
+                save.constructionPaidEnergy = b.construction.paidEnergy;
+                save.constructionPaidGems = b.construction.paidGems;
+            }
+            into.Add(save);
+        }
+    }
+
+    // Obnoví úroveň (model) a prebiehajúcu stavbu. Ak stavba medzitým skončila, dokončí sa hneď,
+    // ako je známy čas servera (napr. hru zavrieš a vrátiš sa na druhý deň).
+    public void RestoreSave(List<BuildingSave> saved)
+    {
+        if (saved == null) return;
+        foreach (var s in saved)
+        {
+            foreach (var b in buildings)
+            {
+                if (b.instance == null || b.type.label != s.label) continue;
+
+                SwapToLevel(b, Mathf.Clamp(s.level - 1, 0, b.type.levels.Length - 1));
+                b.construction = null;
+                if (s.constructionTarget > b.level + 1)
+                    b.construction = new Construction(s.constructionTarget, s.constructionDuration, s.constructionEndUnix)
+                        .WithPayment(s.constructionPaidCoins, s.constructionPaidEnergy, s.constructionPaidGems);
+                b.shownLabel = null;
+                break;
+            }
+        }
+    }
+
+    // Počas stavby: "Stavba 0:45" pod ikonkou (zlatou farbou).
+    static void UpdateConstructionLabel(Building b)
+    {
+        var c = b.construction;
+        string text = c.WaitingForServer ? GameText.Get("waiting_for_time") : GameText.Get("construction_countdown", BuildTimers.FormatCountdown(c.Remaining));
+        if (text == b.shownLabel) return;
+        b.shownLabel = text;
+        b.levelText.text = text;
+        b.levelText.color = BuildingColor;
+    }
+
+    static readonly Color BuildingColor = new Color(0.98f, 0.86f, 0.45f, 1f);
 
     void LateUpdate()
     {
         if (cam == null) cam = Camera.main;
-        if (cam == null) return;
+
+        // Stavby musia dobiehať aj keď kamera chýba (ikonky sa vtedy len neukážu).
+        if (cam == null)
+        {
+            foreach (var b in buildings)
+                if (b.instance != null && b.construction != null && b.construction.IsDone) CompleteUpgrade(b);
+            return;
+        }
 
         foreach (var b in buildings)
         {
             if (b.instance == null) continue;
+
+            // FR-29: stavba na čas
+            if (b.construction != null)
+            {
+                if (b.construction.IsDone) CompleteUpgrade(b);
+                else UpdateConstructionLabel(b);
+            }
 
             var screen = cam.WorldToScreenPoint(b.anchor);
             bool visible = screen.z > 0f;
@@ -333,7 +603,7 @@ public class BuildingUpgradeManager : MonoBehaviour
                 b.shake = Mathf.Max(0f, b.shake - Time.unscaledDeltaTime * 2.5f);
                 dx = Mathf.Sin(b.shake * 40f) * 10f * b.shake;
             }
-            b.root.position = new Vector3(screen.x + dx, screen.y, 0f);
+            b.root.position = new Vector3(screen.x + dx, screen.y + iconOffsetY * canvas.scaleFactor, 0f);
 
             float scale = 1f;
             if (b.punch > 0f)

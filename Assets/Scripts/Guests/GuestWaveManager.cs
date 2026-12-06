@@ -83,6 +83,10 @@ public partial class GuestWaveManager : MonoBehaviour
     public event Action GuestArrived;
     public event Action WaveFinished;
 
+    // FR-39: začiatok vlny (START WAVE) a úplné dokončenie vlny aj cooldownu - pre uloženie hry.
+    public event Action WaveStarted;
+    public event Action WaveCycleCompleted;
+
     // Vyvolá sa až po príchode všetkých hostí aktuálnej vlny.
     public event Action<IReadOnlyList<GameObject>> WaveReadyForDecision;
 
@@ -118,6 +122,7 @@ public partial class GuestWaveManager : MonoBehaviour
     private bool waveCooldownComplete;
 
     BuildingUpgradeManager upgrades;
+    GuestServiceManager guestServiceManager;
     Button startButton;
 
     void OnEnable()
@@ -133,6 +138,7 @@ public partial class GuestWaveManager : MonoBehaviour
     void Start()
     {
         upgrades = FindAnyObjectByType<BuildingUpgradeManager>();
+        guestServiceManager = FindAnyObjectByType<GuestServiceManager>();
 
         var swb = FindAnyObjectByType<StartWaveButton>();
 
@@ -190,6 +196,7 @@ public partial class GuestWaveManager : MonoBehaviour
                   " (" + boats[boatIndex].guestCount + " hostí)");
         currentWaveBoat = boats[boatIndex]; // rovnaká loď príde aj po hostí pri odchode
         StartCoroutine(RunWave(boats[boatIndex]));
+        WaveStarted?.Invoke();
     }
 
     // Úroveň rezortu je najnižšia zo súčasných úrovní hotela, reštaurácie a baru.
@@ -336,6 +343,33 @@ public partial class GuestWaveManager : MonoBehaviour
                 t += Time.deltaTime;
                 Bob(bob);
                 yield return null;
+            }
+        }
+
+        // FR-31: Ak je na túto vlnu pozvaný VIP, vystúpi z tej istej lode
+        // a prejde rovnakou trasou ako bežní hostia.
+        VipInviteManager vipManager = VipInviteManager.Instance;
+        if (vipManager != null &&
+            vipManager.InvitedVip != null &&
+            vipManager.InvitedForWave == WaveNumber)
+        {
+            GameObject vipGuest = SpawnVipGuest(vipManager.InvitedVip, exit, walk);
+
+            if (vipGuest != null)
+            {
+                currentWaveGuests.Add(vipGuest);
+                ExpectedGuests++;
+
+                Debug.Log(
+                    "FR-31 | VIP " + vipManager.InvitedVip.displayName +
+                    " nastúpil do vlny " + WaveNumber + "."
+                );
+            }
+            else
+            {
+                Debug.LogError(
+                    "FR-31 | VIP sa nepodarilo vytvoriť. Skontroluj model v VipPersonality."
+                );
             }
         }
 
@@ -545,6 +579,45 @@ public partial class GuestWaveManager : MonoBehaviour
         return guest;
     }
 
+    // Vytvorí VIP hosťa z modelu a rigu uloženého v jeho VipPersonality.
+    // Zvyšok životného cyklu (potreby, ubytovanie, evidencia príchodu)
+    // používa rovnaký systém ako pri bežných hosťoch.
+    GameObject SpawnVipGuest(VipPersonality vip, Vector3 start, List<Vector3> path)
+    {
+        if (vip == null || vip.model == null)
+            return null;
+
+        var vipModel = new GuestModel
+        {
+            model = vip.model,
+            rig = vip.rig
+        };
+
+        var guest = BuildGuest(vipModel);
+        guest.name = "VIP_" + vip.displayName;
+
+        // Značka musí byť pridaná ešte pred aktivovaním objektu,
+        // aby ju GuestNeedsGenerator našiel pri svojom Awake().
+        var vipMarker = guest.GetComponent<VipGuestMarker>();
+        if (vipMarker == null)
+            vipMarker = guest.AddComponent<VipGuestMarker>();
+        vipMarker.Initialize(vip);
+
+        guest.transform.position = start;
+
+        if (path != null && path.Count > 0)
+        {
+            var dir = Flat(path[0] - start);
+            if (dir.sqrMagnitude > 0.0001f)
+                guest.transform.rotation = Quaternion.LookRotation(dir);
+        }
+
+        guest.SetActive(true);
+        StartCoroutine(WalkGuest(guest, start, path));
+
+        return guest;
+    }
+
     GameObject BuildGuest(GuestModel gm)
     {
         var root = new GameObject(
@@ -570,8 +643,18 @@ public partial class GuestWaveManager : MonoBehaviour
         anim.speed = 1.3f;
 
         // Každý hosť má vlastnú evidenciu potrieb.
-        root.AddComponent<GuestNeeds>();
+        GuestNeeds guestNeeds = root.AddComponent<GuestNeeds>();
         root.AddComponent<GuestNeedsGenerator>();
+
+        // Hosťa zaregistrujeme ešte pred spustením generovania potrieb.
+        // Ak manažér nebol nájdený pri štarte, skúsime ho vyhľadať teraz.
+        if (guestServiceManager == null)
+            guestServiceManager = FindAnyObjectByType<GuestServiceManager>();
+
+        if (guestServiceManager != null)
+            guestServiceManager.RegisterGuest(guestNeeds);
+        else
+            Debug.LogError("GuestWaveManager: GuestServiceManager sa nenašiel. Požiadavky hostí sa nebudú evidovať.");
 
         if (gm.rig != null)
         {
@@ -934,6 +1017,8 @@ public partial class GuestWaveManager : MonoBehaviour
         Debug.Log(
             "Vlna aj cooldown sú dokončené. Je možné spustiť ďalšiu vlnu."
         );
+
+        WaveCycleCompleted?.Invoke();
     }
 
     // ----------------------------------------------------------------

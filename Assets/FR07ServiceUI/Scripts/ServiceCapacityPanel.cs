@@ -33,7 +33,12 @@ public class ServiceCapacityPanel : MonoBehaviour
     [SerializeField, Min(0)] private int foodCapacity = 12;
     [SerializeField, Min(0)] private int waveNumber = 0;
 
-    private void Awake() => Refresh();
+    private void Awake()
+    {
+        // rovnaký vzhľad ako ostatné okná hry (drevo + zlato), pozri ServiceCapacityTheme
+        ServiceCapacityTheme.Apply(transform);
+        Refresh();
+    }
 
     private void OnValidate()
     {

@@ -31,12 +31,6 @@ public class BottleneckMonitor : MonoBehaviour
     [Tooltip("bottleneck_hysteresis_s: ako dlho musí rad rásť, kým sa zobrazí varovanie (TUNING)")]
     [SerializeField, Min(0f)] float hysteresisSeconds = 3f;
 
-    [Tooltip("Počet miest budovy pre testovací panel (Lv1 = 3 miesta podľa build dokumentu)")]
-    [SerializeField, Min(1)] int testCapacity = 3;
-
-    [Tooltip("Testovací panel vľavo dole (len v editore a development builde)")]
-    public bool showDebugPanel = true;
-
     class Entry
     {
         public int queue;
@@ -52,6 +46,8 @@ public class BottleneckMonitor : MonoBehaviour
     readonly Entry[] entries = new Entry[BottleneckServiceInfo.All.Length];
 
     static bool sceneHooked;
+
+    private bool duplicateInstance;
 
     // ---------------- automatické vytvorenie na ostrove (rovnako ako ResourceHud) ----------------
 
@@ -83,7 +79,6 @@ public class BottleneckMonitor : MonoBehaviour
             var go = new GameObject("BottleneckWarnings");
             DontDestroyOnLoad(go);
             go.AddComponent<BottleneckMonitor>();
-            go.AddComponent<BottleneckWarningUI>();
             return;
         }
 
@@ -154,18 +149,15 @@ public class BottleneckMonitor : MonoBehaviour
     {
         if (Instance != null && Instance != this)
         {
+            // Destroy() odstráni komponent až na konci frame.
+            // Zabráň Update() na duplicitnej inštancii ešte v tomto frame.
+            duplicateInstance = true;
             Destroy(this);
             return;
         }
-        Instance = this;
 
-        foreach (var s in BottleneckServiceInfo.All)
-        {
-            entries[(int)s] = new Entry
-            {
-                state = BottleneckServiceInfo.LockedAtStart(s) ? BottleneckState.Locked : BottleneckState.Ok
-            };
-        }
+        Instance = this;
+        EnsureEntriesInitialized();
     }
 
     void OnDestroy()
@@ -175,9 +167,55 @@ public class BottleneckMonitor : MonoBehaviour
 
     void Update()
     {
+        if (duplicateInstance)
+            return;
+
+        // Ochrana pred neinicializovanou položkou entries[].
+        EnsureEntriesInitialized();
+
         float dt = Time.deltaTime;
         foreach (var s in BottleneckServiceInfo.All)
-            Tick(s, entries[(int)s], dt);
+        {
+            int index = (int)s;
+            if (index < 0 || index >= entries.Length)
+            {
+                Debug.LogError("BottleneckMonitor: Neplatný index služby " + s + ". Skontroluj BottleneckService.cs.");
+                continue;
+            }
+
+            Entry entry = entries[index];
+            if (entry == null)
+            {
+                Debug.LogError("BottleneckMonitor: Chýba inicializácia služby " + s + ". Preskakujem Tick.");
+                continue;
+            }
+
+            Tick(s, entry, dt);
+        }
+    }
+
+    private void EnsureEntriesInitialized()
+    {
+        foreach (var service in BottleneckServiceInfo.All)
+        {
+            int index = (int)service;
+            if (index < 0 || index >= entries.Length)
+            {
+                Debug.LogError("BottleneckMonitor: Služba " + service +
+                               " má index mimo rozsahu entries[]. Skontroluj BottleneckService.cs.");
+                continue;
+            }
+
+            if (entries[index] == null)
+            {
+                entries[index] = new Entry
+                {
+                    state = BottleneckServiceInfo.LockedAtStart(service)
+                        ? BottleneckState.Locked
+                        : BottleneckState.Ok
+                };
+            }
+        }
     }
 
     void Tick(BottleneckService service, Entry e, float dt)
@@ -243,55 +281,4 @@ public class BottleneckMonitor : MonoBehaviour
         e.growTimer = 0f;
         StateChanged?.Invoke(service, state);
     }
-
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
-    // ---------------- testovací panel (kým FR-06 neposiela skutočné rady) ----------------
-    void OnGUI()
-    {
-        if (!showDebugPanel) return;
-
-        float scale = Screen.height / 1080f;
-        var oldMatrix = GUI.matrix;
-        GUI.matrix = Matrix4x4.Scale(new Vector3(scale, scale, 1f));
-
-        float width = 470f;
-        float height = 74f + entries.Length * 34f;
-        float y = Screen.height / scale - height - 20f;
-
-        GUILayout.BeginArea(new Rect(20f, y, width, height), "FR-08 test: hostia pri službách (prah radu " + bottleneckThreshold + ")", GUI.skin.window);
-        foreach (var s in BottleneckServiceInfo.All)
-        {
-            var e = entries[(int)s];
-            GUILayout.BeginHorizontal();
-            string seats = e.capacity < 0 ? "" : e.occupied + "/" + e.capacity + " miest, ";
-            GUILayout.Label(BottleneckServiceInfo.BuildingName(s) + ": " + seats + e.queue + " čaká", GUILayout.Width(300f));
-            if (e.state == BottleneckState.Locked)
-            {
-                if (GUILayout.Button("Odomknúť")) SetLocked(s, false);
-            }
-            else
-            {
-                int guests = e.occupied + e.queue;
-                if (GUILayout.Button("-")) SimulateGuests(s, guests - 1);
-                if (GUILayout.Button("+")) SimulateGuests(s, guests + 1);
-                if (GUILayout.Button("+5")) SimulateGuests(s, guests + 5);
-            }
-            GUILayout.EndHorizontal();
-        }
-        if (GUILayout.Button("Reset (koniec vlny)")) ResetAll();
-        GUILayout.EndArea();
-
-        GUI.matrix = oldMatrix;
-    }
-
-    // Test: hostia pri službe najprv obsadia miesta, zvyšok čaká v rade.
-    void SimulateGuests(BottleneckService service, int guests)
-    {
-        var e = entries[(int)service];
-        int capacity = e.capacity < 0 ? testCapacity : e.capacity;
-        guests = Mathf.Max(0, guests);
-        ReportSeats(service, Mathf.Min(guests, capacity), capacity);
-        ReportQueue(service, guests - Mathf.Min(guests, capacity));
-    }
-#endif
 }
