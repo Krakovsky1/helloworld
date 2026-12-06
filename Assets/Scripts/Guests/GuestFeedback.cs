@@ -34,6 +34,8 @@ public class GuestFeedback : MonoBehaviour
         public float rise;
         public float drift;
         public Vector2 origin;
+        public Text label;
+        public BottleneckService service;
     }
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
@@ -83,12 +85,24 @@ public class GuestFeedback : MonoBehaviour
         instance = this;
         DontDestroyOnLoad(gameObject);
         Build();
+        GameText.Changed += RefreshLanguage;
     }
 
     void OnDestroy()
     {
+        GameText.Changed -= RefreshLanguage;
         if (instance == this)
             instance = null;
+    }
+
+    void RefreshLanguage()
+    {
+        for (int i = 0; i < bubbles.Count; i++)
+        {
+            Bubble bubble = bubbles[i];
+            if (bubble.label != null)
+                bubble.label.text = Quote(bubble.service);
+        }
     }
 
     void LateUpdate()
@@ -144,7 +158,7 @@ public class GuestFeedback : MonoBehaviour
         if (screen.z <= 0f)
             return;
 
-        Spawn(Quote(problem), new Vector2(screen.x, screen.y));
+        Spawn(problem, new Vector2(screen.x, screen.y));
     }
 
     bool TryNextProblem(out BottleneckService problem)
@@ -222,24 +236,24 @@ public class GuestFeedback : MonoBehaviour
         switch (service)
         {
             case BottleneckService.Rooms:
-                return "Voľná izba sa uvoľní až o chvíľu.";
+                return UiText.T("note_rooms", "Voľná izba sa uvoľní až o chvíľu.", "A free room will open in a moment.");
             case BottleneckService.Drinks:
-                return "Pri bare je rad.";
+                return UiText.T("note_drink", "Pri bare je rad.", "There is a queue at the bar.");
             case BottleneckService.Food:
-                return "Na jedlo sa čaká trochu dlho.";
+                return UiText.T("note_food", "Na jedlo sa čaká trochu dlho.", "The food is taking a little too long.");
             case BottleneckService.Relax:
-                return "Pri bazéne nie je voľné lehátko.";
+                return UiText.T("note_pool", "Pri bazéne nie je voľné lehátko.", "There is no free lounger by the pool.");
             default:
-                return "Na bungalov s výhľadom sa čaká.";
+                return UiText.T("note_view", "Na bungalov s výhľadom sa čaká.", "Waiting for a bungalow with a view.");
         }
     }
 
-    void Spawn(string quote, Vector2 screen)
+    void Spawn(BottleneckService service, Vector2 screen)
     {
         var root = new GameObject("Thought", typeof(RectTransform));
         root.transform.SetParent(transform, false);
         var rect = root.GetComponent<RectTransform>();
-        rect.sizeDelta = new Vector2(196f, 84f);
+        rect.sizeDelta = new Vector2(248f, 96f);
         rect.pivot = new Vector2(0.16f, 0.08f);
         rect.position = new Vector3(screen.x, screen.y, 0f);
 
@@ -248,17 +262,17 @@ public class GuestFeedback : MonoBehaviour
         group.blocksRaycasts = false;
         group.interactable = false;
 
-        Color edge = new Color(0.62f, 0.45f, 0.28f, 1f);
-        Color paper = new Color(0.99f, 0.97f, 0.93f, 0.98f);
+        Color edge = new Color(0.93f, 0.72f, 0.28f, 1f);
+        Color paper = new Color(1f, 0.97f, 0.9f, 0.98f);
         // Chvost je pod bublinou, mimo textu. Najprv menšie krúžky, potom telo, text navrch.
         Blob("TailSmall", root.transform, CircleSprite(), new Vector2(10f, 7f), new Vector2(8f, 8f), edge);
         Blob("Tail", root.transform, CircleSprite(), new Vector2(24f, 18f), new Vector2(14f, 14f), edge);
         Blob("TailFill", root.transform, CircleSprite(), new Vector2(24f, 18f), new Vector2(10f, 10f), paper);
         Blob("TailSmallFill", root.transform, CircleSprite(), new Vector2(10f, 7f), new Vector2(5f, 5f), paper);
-        Blob("Edge", root.transform, RoundRectSprite(), new Vector2(112f, 58f), new Vector2(196f, 60f), edge);
-        Blob("Body", root.transform, RoundRectSprite(), new Vector2(112f, 58f), new Vector2(188f, 52f), paper);
+        Blob("Edge", root.transform, RoundRectSprite(), new Vector2(136f, 64f), new Vector2(248f, 72f), edge);
+        Blob("Body", root.transform, RoundRectSprite(), new Vector2(136f, 64f), new Vector2(238f, 62f), paper);
 
-        Text label = CreateText("Quote", root.transform, quote, 14, new Color(0.22f, 0.12f, 0.06f, 1f));
+        Text label = CreateText("Quote", root.transform, Quote(service), 14, new Color(0.22f, 0.12f, 0.06f, 1f));
         label.alignment = TextAnchor.MiddleCenter;
         label.horizontalOverflow = HorizontalWrapMode.Wrap;
         label.verticalOverflow = VerticalWrapMode.Overflow;
@@ -266,8 +280,8 @@ public class GuestFeedback : MonoBehaviour
         labelRect.anchorMin = new Vector2(0f, 0f);
         labelRect.anchorMax = new Vector2(0f, 0f);
         labelRect.pivot = new Vector2(0.5f, 0.5f);
-        labelRect.anchoredPosition = new Vector2(112f, 58f);
-        labelRect.sizeDelta = new Vector2(168f, 42f);
+        labelRect.anchoredPosition = new Vector2(136f, 64f);
+        labelRect.sizeDelta = new Vector2(214f, 52f);
 
         bubbles.Add(new Bubble
         {
@@ -277,7 +291,9 @@ public class GuestFeedback : MonoBehaviour
             age = 0f,
             rise = Rise + UnityEngine.Random.Range(-18f, 28f),
             drift = UnityEngine.Random.Range(6f, 14f),
-            origin = screen
+            origin = screen,
+            label = label,
+            service = service
         });
     }
 
