@@ -104,6 +104,34 @@ public class VipWishPanel : MonoBehaviour
             root.gameObject.SetActive(show);
         if (show)
             Refresh();
+        PlaceBelowCapacity();
+    }
+
+    // Kapacita vpravo hore rastie s počtom budov. Priania sedia hneď pod ňou, s medzerou.
+    void PlaceBelowCapacity()
+    {
+        if (root == null)
+            return;
+
+        var capacity = FindAnyObjectByType<ServiceCapacityPanel>();
+        var cap = capacity != null ? capacity.transform as RectTransform : null;
+        var parent = root.parent as RectTransform;
+        if (cap == null || parent == null)
+            return;
+
+        var canvas = parent.GetComponentInParent<Canvas>();
+        Camera cam = canvas != null && canvas.renderMode != RenderMode.ScreenSpaceOverlay
+            ? canvas.worldCamera
+            : null;
+
+        var corners = new Vector3[4];
+        cap.GetWorldCorners(corners);
+        Vector2 screen = RectTransformUtility.WorldToScreenPoint(cam, corners[0]);
+        if (!RectTransformUtility.ScreenPointToLocalPointInRectangle(parent, screen, cam, out Vector2 local))
+            return;
+
+        const float gap = 22f;
+        root.anchoredPosition = new Vector2(-28f, local.y - parent.rect.yMax - gap);
     }
 
     void Refresh()
