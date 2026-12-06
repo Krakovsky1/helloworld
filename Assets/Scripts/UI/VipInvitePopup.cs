@@ -41,6 +41,10 @@ public class VipInvitePopup : MonoBehaviour
     GameObject root;
     RectTransform panel;
     Text subtitle;
+    Button declineButton;
+    Button postponeButton;
+    Text declineLabel;
+    Text postponeLabel;
     readonly List<Card> cards = new List<Card>();
 
     class Card
@@ -209,6 +213,28 @@ public class VipInvitePopup : MonoBehaviour
         }
 
         LayoutCards(Mathf.Min(offer.Count, cards.Count));
+
+        bool canDismiss = invited == null && offer.Count > 0;
+        if (declineButton != null)
+            declineButton.interactable = canDismiss;
+        if (postponeButton != null)
+            postponeButton.interactable = canDismiss;
+        if (declineLabel != null)
+            declineLabel.text = UiText.T("vip_decline", "Odmietnuť", "Decline");
+        if (postponeLabel != null)
+            postponeLabel.text = UiText.T("vip_postpone", "Odložiť", "Postpone");
+    }
+
+    void OnDeclineClicked()
+    {
+        if (manager != null && manager.DeclineOffer())
+            Close();
+    }
+
+    void OnPostponeClicked()
+    {
+        if (manager != null && manager.PostponeOffer())
+            Close();
     }
 
     void FillCard(Card card, VipPersonality vip, int coins, int value)
@@ -345,11 +371,13 @@ public class VipInvitePopup : MonoBehaviour
 
         gameObject.AddComponent<GraphicRaycaster>();
 
-        // Stmavenie hry - zároveň blokuje kliky na ostrov, HUD a START WAVE.
+        // NFR-34: okno je ďalší panel, nie náhrada vlny. Stmavenie nechytá kliky,
+        // časovač vlny beží ďalej a START WAVE ostáva dosiahnuteľný mimo panelu.
         root = CreateUi("Root", transform);
         Stretch((RectTransform)root.transform);
         var dim = root.AddComponent<Image>();
         dim.color = new Color(0.04f, 0.02f, 0.01f, 0.55f);
+        dim.raycastTarget = false;
 
         var panelGo = CreateUi("Panel", root.transform);
         panel = (RectTransform)panelGo.transform;
@@ -387,8 +415,16 @@ public class VipInvitePopup : MonoBehaviour
         LayoutCards(cards.Count);
 
         var closeButton = CreateButton(panel, "CloseButton", "close", UpgradePopup.Sprites.WoodButton,
-            new Vector2(0f, -PanelHeight + 70f), new Vector2(300f, 76f), 28, new Color(0.1f, 0.06f, 0.03f, 1f), out _, out _);
+            new Vector2(0f, -PanelHeight + 70f), new Vector2(280f, 76f), 28, new Color(0.1f, 0.06f, 0.03f, 1f), out _, out _);
         closeButton.onClick.AddListener(Close);
+
+        declineButton = CreateButton(panel, "DeclineButton", "vip_decline", UpgradePopup.Sprites.WoodButton,
+            new Vector2(-400f, -PanelHeight + 70f), new Vector2(280f, 76f), 26, new Color(0.1f, 0.06f, 0.03f, 1f), out _, out declineLabel);
+        declineButton.onClick.AddListener(OnDeclineClicked);
+
+        postponeButton = CreateButton(panel, "PostponeButton", "vip_postpone", UpgradePopup.Sprites.WoodButton,
+            new Vector2(400f, -PanelHeight + 70f), new Vector2(280f, 76f), 26, new Color(0.1f, 0.06f, 0.03f, 1f), out _, out postponeLabel);
+        postponeButton.onClick.AddListener(OnPostponeClicked);
 
         root.SetActive(false);
     }

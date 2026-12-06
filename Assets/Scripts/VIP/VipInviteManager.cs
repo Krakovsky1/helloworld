@@ -34,6 +34,9 @@ public class VipInviteManager : MonoBehaviour
 
     public bool HasInvitedVip => InvitedVip != null;
 
+    // NFR-34: odloženie ponuky. Nová ponuka príde, až keď číslo ďalšej vlny dosiahne túto hodnotu.
+    public int PostponedUntilWave { get; private set; }
+
     GuestWaveManager waves;
     VipCatalog catalog;
 
@@ -173,6 +176,76 @@ public class VipInviteManager : MonoBehaviour
         return true;
     }
 
+    // NFR-34: odmietnutie ponuky. Mince, energia, drahokamy ani hodnota rezortu sa nemenia.
+    public bool DeclineOffer()
+    {
+        if (InvitedVip != null || offer.Count == 0)
+            return false;
+
+        int coins = WalletCoins();
+        int energy = WalletEnergy();
+        int gems = WalletGems();
+        int value = WalletValue();
+
+        offer.Clear();
+        Changed?.Invoke();
+
+        if (coins != WalletCoins() || energy != WalletEnergy() || gems != WalletGems() || value != WalletValue())
+            Debug.LogError("NFR-34 | Odmietnutie VIP zmenilo ekonomiku. To sa nemá stať.");
+        else
+            Debug.Log("NFR-34 | Ponuka VIP odmietnutá. Ekonomika ostala rovnaká.");
+
+        return true;
+    }
+
+    // NFR-34: odloženie. Ďalšia ponuka príde až o dve vlny a peňaženka sa nemení.
+    public bool PostponeOffer()
+    {
+        if (InvitedVip != null || offer.Count == 0)
+            return false;
+
+        int coins = WalletCoins();
+        int energy = WalletEnergy();
+        int gems = WalletGems();
+        int value = WalletValue();
+
+        int current = waves != null ? waves.WaveNumber : 0;
+        PostponedUntilWave = current + 2;
+        offer.Clear();
+        Changed?.Invoke();
+
+        if (coins != WalletCoins() || energy != WalletEnergy() || gems != WalletGems() || value != WalletValue())
+            Debug.LogError("NFR-34 | Odloženie VIP zmenilo ekonomiku. To sa nemá stať.");
+        else
+            Debug.Log("NFR-34 | Ponuka VIP odložená do vlny " + PostponedUntilWave + ". Ekonomika ostala rovnaká.");
+
+        return true;
+    }
+
+    static int WalletCoins()
+    {
+        var resources = ResortResources.Instance;
+        return resources != null ? resources.Coins : 0;
+    }
+
+    static int WalletEnergy()
+    {
+        var resources = ResortResources.Instance;
+        return resources != null ? resources.Energy : 0;
+    }
+
+    static int WalletGems()
+    {
+        var resources = ResortResources.Instance;
+        return resources != null ? resources.Gems : 0;
+    }
+
+    static int WalletValue()
+    {
+        var resources = ResortResources.Instance;
+        return resources != null ? resources.ResortValue : 0;
+    }
+
     // Vlna odplávala z ostrova.
     void OnDepartureFinished()
     {
@@ -206,6 +279,7 @@ public class VipInviteManager : MonoBehaviour
 
         save.invitedId = InvitedVip != null ? InvitedVip.id : "";
         save.invitedForWave = InvitedVip != null ? InvitedForWave : 0;
+        save.postponedUntilWave = PostponedUntilWave;
     }
 
     public void RestoreSave(VipSave save)
@@ -233,6 +307,7 @@ public class VipInviteManager : MonoBehaviour
 
         InvitedVip = !string.IsNullOrEmpty(save.invitedId) ? catalog.Find(save.invitedId) : null;
         InvitedForWave = InvitedVip != null ? save.invitedForWave : 0;
+        PostponedUntilWave = Mathf.Max(0, save.postponedUntilWave);
 
         var names = new List<string>();
         foreach (var vip in offer) names.Add(vip.displayName);
@@ -250,6 +325,13 @@ public class VipInviteManager : MonoBehaviour
     public void RollOffer()
     {
         offer.Clear();
+        int upcoming = (waves != null ? waves.WaveNumber : 0) + 1;
+        if (upcoming < PostponedUntilWave)
+        {
+            Debug.Log("NFR-34 | Ponuka VIP je odložená do vlny " + PostponedUntilWave + ".");
+            return;
+        }
+
         if (catalog == null) catalog = VipCatalog.Load();
         if (catalog == null) return;
 
