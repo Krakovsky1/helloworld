@@ -72,13 +72,14 @@ public static class BuildTimers
 }
 
 // Jedna prebiehajúca stavba (postavenie alebo vylepšenie budovy).
-// Koniec stavby je uložený ako čas servera (UTC unix sekundy) - zmena času v PC ho neovplyvní.
-// Ak sa stavba začne skôr, ako je čas zo servera k dispozícii, odpočet sa spustí až po synchronizácii.
+// Keď je čas servera známy, koniec je v UTC unix sekundách. Zmena času v PC ho neovplyvní.
+// NFR-15: kým server neodpovie, odpočet beží podľa monotónnych hodín hry, aby šla stavba aj bez internetu.
 public class Construction
 {
     public readonly int targetLevel;        // úroveň po dokončení (1 = nová budova)
     public readonly double duration;        // s
     double endUnix = double.NaN;
+    double localEndRealtime = double.NaN;   // NFR-15: odpočet bez internetu, monotónne hodiny
 
     // FR-23: čo hráč za stavbu zaplatil - pri zrušení stavby sa mu to vráti.
     public int paidCoins;
@@ -134,18 +135,35 @@ public class Construction
 
     void TryStart()
     {
-        if (double.IsNaN(endUnix) && ServerClock.IsSynced)
-            endUnix = ServerClock.NowUnix + duration;
+        if (!double.IsNaN(endUnix))
+            return;
+
+        if (ServerClock.IsSynced)
+        {
+            double remaining = double.IsNaN(localEndRealtime)
+                ? duration
+                : Math.Max(0.0, localEndRealtime - Time.realtimeSinceStartupAsDouble);
+            endUnix = ServerClock.NowUnix + remaining;
+            localEndRealtime = double.NaN;
+            return;
+        }
+
+        // NFR-15: bez času zo servera stavba nestojí. Hodiny PC sa nepoužívajú,
+        // len monotónny čas hry, takže posun systémových hodín stavbu nepreskočí.
+        if (double.IsNaN(localEndRealtime))
+            localEndRealtime = Time.realtimeSinceStartupAsDouble + duration;
     }
 
-    // Čaká sa na čas zo servera (odpočet ešte nebeží).
+    public bool RunningOffline => double.IsNaN(endUnix) && !double.IsNaN(localEndRealtime);
+
+    // Čaká sa na čas zo servera len vtedy, keď ešte nebeží ani lokálny odpočet.
     public bool WaitingForServer
     {
         get
         {
             if (duration <= 0.0) return false;
             TryStart();
-            return double.IsNaN(endUnix);
+            return double.IsNaN(endUnix) && double.IsNaN(localEndRealtime);
         }
     }
 
@@ -155,8 +173,11 @@ public class Construction
         {
             if (duration <= 0.0) return 0.0;
             TryStart();
-            if (double.IsNaN(endUnix)) return duration;
-            return Math.Max(0.0, endUnix - ServerClock.NowUnix);
+            if (!double.IsNaN(endUnix))
+                return ServerClock.IsSynced ? Math.Max(0.0, endUnix - ServerClock.NowUnix) : duration;
+            if (!double.IsNaN(localEndRealtime))
+                return Math.Max(0.0, localEndRealtime - Time.realtimeSinceStartupAsDouble);
+            return duration;
         }
     }
 
