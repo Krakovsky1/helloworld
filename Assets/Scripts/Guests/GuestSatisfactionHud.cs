@@ -3,16 +3,30 @@ using UnityEngine;
 using UnityEngine.SceneManagement;
 using UnityEngine.UI;
 
-// FR-10: priebežná spokojnosť hostí počas vlny.
-// Vpravo hore je aktuálne percento. Každý hosť podľa neho mení výraz.
+// FR-10: priebežná spokojnosť hostí.
+// Drevený pruh vľavo od stredu, v rade s VIP a tlačidlom vlny.
 public class GuestSatisfactionHud : MonoBehaviour
 {
     static GuestSatisfactionHud instance;
     static bool sceneHooked;
 
+    static readonly Color TitleColor = new Color(0.98f, 0.86f, 0.45f, 1f);
+    static readonly Color ValueColor = new Color(1f, 0.97f, 0.88f, 1f);
+    static readonly Color GoodColor = new Color(0.45f, 0.95f, 0.5f, 1f);
+    static readonly Color BadColor = new Color(1f, 0.42f, 0.38f, 1f);
+
+    const float BarWidth = 340f;
+    const float BarHeight = 64f;
+    const float Left = 268f;
+
     GuestWaveManager wave;
+    Canvas canvas;
+    RectTransform bar;
+    RectTransform startWave;
+    Text satisfactionTitle;
     Text satisfactionValue;
     float nextRefresh;
+    float nextSearch;
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
     static void Bootstrap()
@@ -61,10 +75,12 @@ public class GuestSatisfactionHud : MonoBehaviour
         instance = this;
         DontDestroyOnLoad(gameObject);
         Build();
+        GameText.Changed += Refresh;
     }
 
     void OnDestroy()
     {
+        GameText.Changed -= Refresh;
         if (instance == this)
             instance = null;
     }
@@ -80,18 +96,60 @@ public class GuestSatisfactionHud : MonoBehaviour
 
     void Refresh()
     {
+        if (satisfactionValue == null)
+            return;
+
+        if (satisfactionTitle != null)
+            satisfactionTitle.text = UiText.T("guest_satisfaction", "Spokojnosť hostí", "Guest satisfaction");
+
         if (wave == null)
             wave = FindAnyObjectByType<GuestWaveManager>();
 
         bool hasGuests = wave != null && wave.CurrentWaveGuests.Count > 0;
-        if (satisfactionValue != null)
-            satisfactionValue.transform.parent.gameObject.SetActive(hasGuests);
         if (!hasGuests)
+        {
+            satisfactionValue.text = "—";
+            satisfactionValue.color = ValueColor;
             return;
+        }
 
         float score = GuestSatisfaction.Average(wave.CurrentWaveGuests, IsBottleneck);
         ApplyToGuests();
         satisfactionValue.text = Mathf.RoundToInt(score * 100f) + " %";
+        satisfactionValue.color = score >= 0.75f ? GoodColor : score >= 0.4f ? TitleColor : BadColor;
+    }
+
+    void LateUpdate()
+    {
+        if (bar == null || canvas == null)
+            return;
+
+        if (startWave == null && Time.unscaledTime >= nextSearch)
+        {
+            nextSearch = Time.unscaledTime + 1f;
+            var button = FindAnyObjectByType<StartWaveButton>(FindObjectsInactive.Include);
+            if (button != null)
+                startWave = button.transform as RectTransform;
+        }
+
+        float y = 100f;
+        if (startWave != null)
+        {
+            var owner = startWave.GetComponentInParent<Canvas>(true);
+            if (owner != null && owner.rootCanvas.renderMode != RenderMode.WorldSpace)
+            {
+                owner = owner.rootCanvas;
+                var cam = owner.renderMode == RenderMode.ScreenSpaceOverlay ? null : owner.worldCamera;
+                var corners = new Vector3[4];
+                startWave.GetWorldCorners(corners);
+                float bottom = RectTransformUtility.WorldToScreenPoint(cam, corners[0]).y;
+                float top = RectTransformUtility.WorldToScreenPoint(cam, corners[1]).y;
+                float scale = canvas.scaleFactor > 0f ? canvas.scaleFactor : 1f;
+                y = (bottom + top) * 0.5f / scale;
+            }
+        }
+
+        bar.anchoredPosition = new Vector2(Left, y);
     }
 
     void ApplyToGuests()
@@ -122,9 +180,9 @@ public class GuestSatisfactionHud : MonoBehaviour
 
     void Build()
     {
-        var canvas = gameObject.AddComponent<Canvas>();
+        canvas = gameObject.AddComponent<Canvas>();
         canvas.renderMode = RenderMode.ScreenSpaceOverlay;
-        canvas.sortingOrder = 110;
+        canvas.sortingOrder = 100;
 
         var scaler = gameObject.AddComponent<CanvasScaler>();
         scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
@@ -132,33 +190,44 @@ public class GuestSatisfactionHud : MonoBehaviour
         scaler.matchWidthOrHeight = 0.5f;
 
         var pill = CreateUi("Satisfaction", transform);
-        var pillRect = pill.GetComponent<RectTransform>();
-        pillRect.anchorMin = new Vector2(1f, 1f);
-        pillRect.anchorMax = new Vector2(1f, 1f);
-        pillRect.pivot = new Vector2(1f, 1f);
-        pillRect.anchoredPosition = new Vector2(-36f, -24f);
-        pillRect.sizeDelta = new Vector2(460f, 78f);
+        bar = pill.GetComponent<RectTransform>();
+        bar.anchorMin = new Vector2(0f, 0f);
+        bar.anchorMax = new Vector2(0f, 0f);
+        bar.pivot = new Vector2(0f, 0.5f);
+        bar.anchoredPosition = new Vector2(Left, 100f);
+        bar.sizeDelta = new Vector2(BarWidth, BarHeight);
 
         var pillImage = pill.AddComponent<Image>();
-        pillImage.color = new Color(0.16f, 0.1f, 0.06f, 0.94f);
+        pillImage.sprite = UpgradePopup.Sprites.Bar;
+        pillImage.type = Image.Type.Sliced;
         pillImage.raycastTarget = false;
+        var shadow = pill.AddComponent<Shadow>();
+        shadow.effectColor = new Color(0f, 0f, 0f, 0.35f);
+        shadow.effectDistance = new Vector2(0f, -4f);
 
-        var title = CreateText("Title", pill.transform, "Spokojnosť hostí", 18, new Color(0.98f, 0.86f, 0.45f, 1f));
-        var titleRect = title.rectTransform;
-        titleRect.anchorMin = new Vector2(0f, 0.5f);
-        titleRect.anchorMax = new Vector2(1f, 1f);
-        titleRect.offsetMin = new Vector2(16f, 0f);
-        titleRect.offsetMax = new Vector2(-16f, -8f);
+        satisfactionTitle = CreateText("Title", pill.transform, "Spokojnosť hostí", 18, TitleColor);
+        satisfactionTitle.fontStyle = FontStyle.Bold;
+        satisfactionTitle.alignment = TextAnchor.MiddleLeft;
+        var titleRect = satisfactionTitle.rectTransform;
+        titleRect.anchorMin = Vector2.zero;
+        titleRect.anchorMax = Vector2.one;
+        titleRect.offsetMin = new Vector2(18f, 0f);
+        titleRect.offsetMax = new Vector2(-108f, 0f);
+        var titleOutline = satisfactionTitle.gameObject.AddComponent<Outline>();
+        titleOutline.effectColor = new Color(0.16f, 0.08f, 0.03f, 0.9f);
+        titleOutline.effectDistance = new Vector2(1f, -1f);
 
-        satisfactionValue = CreateText("Value", pill.transform, "100 %", 32, new Color(1f, 0.97f, 0.88f, 1f));
+        satisfactionValue = CreateText("Value", pill.transform, "—", 26, ValueColor);
         satisfactionValue.fontStyle = FontStyle.Bold;
+        satisfactionValue.alignment = TextAnchor.MiddleRight;
         var valueRect = satisfactionValue.rectTransform;
-        valueRect.anchorMin = new Vector2(0f, 0f);
-        valueRect.anchorMax = new Vector2(1f, 0.55f);
-        valueRect.offsetMin = new Vector2(16f, 8f);
+        valueRect.anchorMin = Vector2.zero;
+        valueRect.anchorMax = Vector2.one;
+        valueRect.offsetMin = new Vector2(180f, 0f);
         valueRect.offsetMax = new Vector2(-16f, 0f);
-
-        pill.SetActive(false);
+        var valueOutline = satisfactionValue.gameObject.AddComponent<Outline>();
+        valueOutline.effectColor = new Color(0.16f, 0.08f, 0.03f, 0.9f);
+        valueOutline.effectDistance = new Vector2(1f, -1f);
     }
 
     static Text CreateText(string name, Transform parent, string value, int size, Color color)
