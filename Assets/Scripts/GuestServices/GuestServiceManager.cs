@@ -429,6 +429,8 @@ public class GuestServiceManager : MonoBehaviour
 
         float responseTime = Time.time - request.CreatedAt;
 
+        // FR-21: päť hviezdičiek ide aj bez platenia. Štartoví zamestnanci sú 1★ (bonus 0),
+        // takže obsluha do 5 sekúnd je 5/5. Najatie aj drahokamy hodnotenie nenastavujú.
         // Hodnotenie hosťa: rýchlosť reakcie + lepší zamestnanec (2★ +1, 3★ +2), najviac 5.
         int bonus = StaffRoster.RatingBonus(request.Servers);
         request.Stars = Mathf.Clamp(CalculateStars(responseTime) + bonus, 1, 5);
