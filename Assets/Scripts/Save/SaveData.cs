@@ -46,7 +46,8 @@ public class VipSave
     public List<string> offerIds = new List<string>();   // id z VipCatalog (napr. "travel_vlogger")
     public string invitedId = "";
     public int invitedForWave;
-    public int postponedUntilWave;
+    public List<int> wishKinds = new List<int>();
+    public List<int> wishStates = new List<int>();
 }
 
 [Serializable]

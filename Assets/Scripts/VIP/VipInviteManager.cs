@@ -34,8 +34,8 @@ public class VipInviteManager : MonoBehaviour
 
     public bool HasInvitedVip => InvitedVip != null;
 
-    // NFR-34: odloženie ponuky. Nová ponuka príde, až keď číslo ďalšej vlny dosiahne túto hodnotu.
-    public int PostponedUntilWave { get; private set; }
+    // FR-35: priania pozvaného VIP. Plnia sa po jednom počas jeho vlny.
+    public VipWishList Wishes { get; private set; }
 
     GuestWaveManager waves;
     VipCatalog catalog;
@@ -167,6 +167,7 @@ public class VipInviteManager : MonoBehaviour
 
         InvitedVip = vip;
         InvitedForWave = (waves != null ? waves.WaveNumber : 0) + 1;
+        Wishes = VipWishList.Create(vip.id);
 
         Debug.Log("FR-31 | Pozvaný VIP: " + vip.displayName + " (" + vip.profession + ") za " + vip.inviteCost +
                   " mincí, príde s vlnou " + InvitedForWave + ", násobiteľ odmien x" + vip.rewardMultiplier);
@@ -259,6 +260,7 @@ public class VipInviteManager : MonoBehaviour
             var vip = InvitedVip;
             InvitedVip = null;
             InvitedForWave = 0;
+            Wishes = null;
             Debug.Log("FR-31 | Návšteva VIP " + vip.displayName + " sa skončila.");
             VipVisitFinished?.Invoke(vip);
         }
@@ -279,7 +281,18 @@ public class VipInviteManager : MonoBehaviour
 
         save.invitedId = InvitedVip != null ? InvitedVip.id : "";
         save.invitedForWave = InvitedVip != null ? InvitedForWave : 0;
-        save.postponedUntilWave = PostponedUntilWave;
+        if (save.wishKinds == null) save.wishKinds = new List<int>();
+        if (save.wishStates == null) save.wishStates = new List<int>();
+        save.wishKinds.Clear();
+        save.wishStates.Clear();
+        if (Wishes != null)
+        {
+            for (int i = 0; i < Wishes.Kinds.Length; i++)
+            {
+                save.wishKinds.Add(Wishes.Kinds[i]);
+                save.wishStates.Add((int)Wishes.States[i]);
+            }
+        }
     }
 
     public void RestoreSave(VipSave save)
@@ -307,7 +320,9 @@ public class VipInviteManager : MonoBehaviour
 
         InvitedVip = !string.IsNullOrEmpty(save.invitedId) ? catalog.Find(save.invitedId) : null;
         InvitedForWave = InvitedVip != null ? save.invitedForWave : 0;
-        PostponedUntilWave = Mathf.Max(0, save.postponedUntilWave);
+        Wishes = InvitedVip != null ? VipWishList.Restore(save.wishKinds, save.wishStates) : null;
+        if (InvitedVip != null && Wishes == null)
+            Wishes = VipWishList.Create(InvitedVip.id);
 
         var names = new List<string>();
         foreach (var vip in offer) names.Add(vip.displayName);
