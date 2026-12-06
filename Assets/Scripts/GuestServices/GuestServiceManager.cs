@@ -586,6 +586,8 @@ public class GuestServiceManager : MonoBehaviour
         OnRequestsChanged?.Invoke();
     }
 
+    // NFR-33: hviezdičky určuje len čas obsluhy a bonus zamestnanca.
+    // Mince, drahokamy ani urýchlenie stavby hodnotenie nenastavujú.
     private int CalculateStars(float responseTime)
     {
         if (responseTime <= 5f) return 5;
