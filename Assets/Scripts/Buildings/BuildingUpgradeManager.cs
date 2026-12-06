@@ -524,8 +524,12 @@ public class BuildingUpgradeManager : MonoBehaviour
             if (b.construction != null)
             {
                 save.constructionTarget = b.construction.targetLevel;
-                save.constructionDuration = b.construction.duration;
-                save.constructionEndUnix = b.construction.EndUnixForSave;
+                save.constructionDuration = b.construction.RunningOffline
+                    ? b.construction.Remaining
+                    : b.construction.duration;
+                save.constructionEndUnix = b.construction.RunningOffline
+                    ? -1.0
+                    : b.construction.EndUnixForSave;
                 save.constructionPaidCoins = b.construction.paidCoins;
                 save.constructionPaidEnergy = b.construction.paidEnergy;
                 save.constructionPaidGems = b.construction.paidGems;
