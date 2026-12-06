@@ -310,8 +310,12 @@ public abstract class BuildSpot : MonoBehaviour
         if (construction != null)
         {
             save.constructionTarget = construction.targetLevel;
-            save.constructionDuration = construction.duration;
-            save.constructionEndUnix = construction.EndUnixForSave;
+            save.constructionDuration = construction.RunningOffline
+                ? construction.Remaining
+                : construction.duration;
+            save.constructionEndUnix = construction.RunningOffline
+                ? -1.0
+                : construction.EndUnixForSave;
             save.constructionPaidCoins = construction.paidCoins;
             save.constructionPaidEnergy = construction.paidEnergy;
             save.constructionPaidGems = construction.paidGems;
