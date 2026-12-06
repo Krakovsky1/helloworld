@@ -34,6 +34,9 @@ public class VipInviteManager : MonoBehaviour
 
     public bool HasInvitedVip => InvitedVip != null;
 
+    // NFR-34: odloženie ponuky. Nová ponuka príde, až keď číslo ďalšej vlny dosiahne túto hodnotu.
+    public int PostponedUntilWave { get; private set; }
+
     // FR-35: priania pozvaného VIP. Plnia sa po jednom počas jeho vlny.
     public VipWishList Wishes { get; private set; }
 
@@ -281,6 +284,7 @@ public class VipInviteManager : MonoBehaviour
 
         save.invitedId = InvitedVip != null ? InvitedVip.id : "";
         save.invitedForWave = InvitedVip != null ? InvitedForWave : 0;
+        save.postponedUntilWave = PostponedUntilWave;
         if (save.wishKinds == null) save.wishKinds = new List<int>();
         if (save.wishStates == null) save.wishStates = new List<int>();
         save.wishKinds.Clear();
@@ -320,6 +324,7 @@ public class VipInviteManager : MonoBehaviour
 
         InvitedVip = !string.IsNullOrEmpty(save.invitedId) ? catalog.Find(save.invitedId) : null;
         InvitedForWave = InvitedVip != null ? save.invitedForWave : 0;
+        PostponedUntilWave = Mathf.Max(0, save.postponedUntilWave);
         Wishes = InvitedVip != null ? VipWishList.Restore(save.wishKinds, save.wishStates) : null;
         if (InvitedVip != null && Wishes == null)
             Wishes = VipWishList.Create(InvitedVip.id);
