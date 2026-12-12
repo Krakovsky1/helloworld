@@ -1,19 +1,18 @@
 using System;
 using System.Collections.Generic;
 
-// FR-39: Obsah uloženej hry (ukladá sa ako JSON cez JsonUtility, súbor viď SaveManager).
-// Všetky časy sú čas servera (UTC, unix sekundy) z ServerClock - zmena času v PC ich neovplyvní.
+// FR-39: Obsah uloženej hry.
 [Serializable]
 public class SaveData
 {
     public const int CurrentVersion = 1;
 
     public int version = CurrentVersion;
-    public double savedAtUnix = -1;          // čas servera pri uložení (-1 = ešte nebol známy)
+    public double savedAtUnix = -1;
 
     public ResourcesSave resources = new ResourcesSave();
-    public List<BuildingSave> buildings = new List<BuildingSave>();     // Hotel, Restaurant, Bar
-    public List<BuildingSave> buildSpots = new List<BuildingSave>();    // Pool, Wellness
+    public List<BuildingSave> buildings = new List<BuildingSave>();
+    public List<BuildingSave> buildSpots = new List<BuildingSave>();
     public StaffSave staff = new StaffSave();
     public WaveSave wave = new WaveSave();
     public VipSave vip = new VipSave();
@@ -22,28 +21,28 @@ public class SaveData
 [Serializable]
 public class GuestSave
 {
-    public int modelIndex;                   // index v GuestWaveManager > Guest Models
-    public float nextNeedIn = -1f;           // o koľko s príde ďalšia potreba (-1 = generátor nebežal)
+    public int modelIndex;
+    public string vipId = "";
+    public float nextNeedIn = -1f;
     public List<NeedSave> needs = new List<NeedSave>();
 }
 
 [Serializable]
 public class NeedSave
 {
-    public int type;                         // GuestNeedType
+    public int type;
     public bool completed;
-    public float age;                        // ako dlho potreba čaká (s, herný čas) - hodnotenie rýchlosti obsluhy
-    public bool assigned;                    // je priradený zamestnanec
+    public float age;
+    public bool assigned;
     public int stars;
-    public float serviceRemaining;           // koľko s ešte potrvá obsluha
-    public int employeeId = -1;              // FR-14: ktorý zamestnanec obsluhuje (-1 = ktorýkoľvek voľný)
+    public float serviceRemaining;
+    public int employeeId = -1;
 }
 
-// Vylosovaní VIP hostia pre pripravenú (ďalšiu) vlnu a prípadne pozvaný VIP.
 [Serializable]
 public class VipSave
 {
-    public List<string> offerIds = new List<string>();   // id z VipCatalog (napr. "travel_vlogger")
+    public List<string> offerIds = new List<string>();
     public string invitedId = "";
     public int invitedForWave;
     public int postponedUntilWave;
@@ -63,15 +62,13 @@ public class ResourcesSave
 [Serializable]
 public class BuildingSave
 {
-    public string label;                     // "Hotel", "Restaurant", "Bar", "Pool", "Wellness"
-    public int level;                        // 1 = Level 1 (pri Pool / Wellness 0 = nepostavené)
+    public string label;
+    public int level;
 
-    // Prebiehajúca stavba (constructionTarget 0 = žiadna)
     public int constructionTarget;
     public double constructionDuration;
-    public double constructionEndUnix = -1;  // -1 = odpočet ešte nezačal (čakal na čas servera)
+    public double constructionEndUnix = -1;
 
-    // FR-23: zaplatená cena stavby (vráti sa pri zrušení stavby)
     public int constructionPaidCoins;
     public int constructionPaidEnergy;
     public int constructionPaidGems;
@@ -80,9 +77,8 @@ public class BuildingSave
 [Serializable]
 public class StaffSave
 {
-    public int totalStaff = -1;              // -1 = neuložené (použije sa počiatočný počet)
+    public int totalStaff = -1;
 
-    // FR-14: personál po budovách (meno, hviezdičky 1-3, budova)
     public List<EmployeeSave> employees = new List<EmployeeSave>();
     public List<string> initializedBuildings = new List<string>();
 }
@@ -101,30 +97,25 @@ public class WaveSave
 {
     public int waveNumber;
 
-    // Rozohraná vlna
-    public bool active;                      // na ostrove je vlna hostí (príchod / rozhodovanie / pobyt / odchod)
+    public bool active;
     public int guestCount;
     public int boatIndex;
     public bool decisionMade;
     public bool accepted;
-    public bool departureDone;               // hostia už odplávali (beží len cooldown)
+    public bool departureDone;
 
-    // Časovače (koniec v čase servera; ak čas nebol známy, platí zostávajúci čas)
     public double stayEndUnix = -1;
     public float stayRemaining = -1f;
     public double cooldownEndUnix = -1;
     public float cooldownRemaining = -1f;
 
-    // Odmeny vlny (počty obslúžených potrieb) a hodnotenia 1..5 hviezdičiek
     public int roomCount, relaxCount, foodCount, drinkCount;
     public int[] ratings = new int[6];
 
-    // Hostia vlny a ich potreby (aj priradený personál)
     public List<GuestSave> guests = new List<GuestSave>();
 
-    // Pripravené, ale nevyzdvihnuté odmeny - pri ďalšom spustení sa znova ukáže panel s tlačidlom CLAIM.
     public bool rewardsPending;
-    public int pendingCoins, pendingEnergy, pendingResortValue;   // len na kontrolu / logy
+    public int pendingCoins, pendingEnergy, pendingResortValue;
     public int rewardGuestCount;
     public bool ratingPenaltyApplied;
     public int ratingsBelowFiveAtWaveEnd, totalRatingsAtWaveEnd;

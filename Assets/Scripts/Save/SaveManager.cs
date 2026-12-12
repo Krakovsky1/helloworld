@@ -151,7 +151,7 @@ public class SaveManager : MonoBehaviour
             // cooldown po vlne beží podľa času servera aj počas zatvorenej hry - chvíľu počkáme na čas servera.
             if (data.wave != null && data.wave.active && waves != null)
             {
-                if (data.wave.cooldownEndUnix >= 0.0)
+                if (data.wave.cooldownEndUnix >= 0.0 || data.wave.stayEndUnix >= 0.0)
                 {
                     waves.LockStartButton();
                     float waited = 0f;
@@ -278,7 +278,7 @@ public class SaveManager : MonoBehaviour
         if (w.accepted)
         {
             bool stayWasRunning = w.stayEndUnix >= 0.0 || w.stayRemaining >= 0f;
-            float stay = stayWasRunning ? StayRemaining(w) : 0f;
+            float stay = stayWasRunning ? StayRemaining(w, now) : 0f;
 
             if (stay > 0.5f)
             {
@@ -324,10 +324,14 @@ public class SaveManager : MonoBehaviour
         }
     }
 
-    // Pobyt hostí: kým je hra zatvorená, stojí - platí uložený zostávajúci čas.
-    // (Počas hry plynie podľa skutočného času, aj pri alt-tabe - viď GuestStayTimer.)
-    static float StayRemaining(WaveSave w)
+    // Pobyt hostí plynie aj počas vypnutej hry.
+    // Ak máme serverový čas, rozhoduje absolútny koniec pobytu.
+    // Offline fallback: použije sa posledný uložený zostávajúci čas.
+    static float StayRemaining(WaveSave w, double now)
     {
+        if (w.stayEndUnix >= 0.0 && now >= 0.0)
+            return (float)(w.stayEndUnix - now);
+
         return w.stayRemaining >= 0f ? w.stayRemaining : 0f;
     }
 
