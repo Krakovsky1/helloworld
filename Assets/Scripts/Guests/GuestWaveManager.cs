@@ -550,9 +550,8 @@ public partial class GuestWaveManager : MonoBehaviour
         if (guestModels == null || guestModels.Length == 0)
             return null;
 
-        var gm = guestModels[
-            UnityEngine.Random.Range(0, guestModels.Length)
-        ];
+        // NFR-28: hosť sa vyberá podľa váhy z konfigurácie obsahu (GuestWaveManager.Content.cs)
+        var gm = guestModels[PickGuestModelIndex()];
 
         if (gm == null || gm.model == null)
             return null;

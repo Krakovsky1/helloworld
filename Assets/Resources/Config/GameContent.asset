@@ -1,0 +1,112 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 4923b105adc2440e8ce90e68ec89644c, type: 3}
+  m_Name: GameContent
+  m_EditorClassIdentifier: 
+  guests:
+  - id: Guest_Father
+    model: {fileID: 919132149155446097, guid: 4fc9369ab3f159148bc606718f08a2b0, type: 3}
+    rig: {fileID: 4900000, guid: 7f0e8065ac441304e8da085e2387826b, type: 3}
+    weight: 1
+  - id: Guest_Mother
+    model: {fileID: 919132149155446097, guid: 8c79368d4799a5441a70cb2ff38c6a30, type: 3}
+    rig: {fileID: 4900000, guid: 9f4aaf293914f4e4a8130c1176a4c982, type: 3}
+    weight: 1
+  - id: Guest_Boy
+    model: {fileID: 919132149155446097, guid: bfd022aaa09300148a5b0db5a93b779c, type: 3}
+    rig: {fileID: 4900000, guid: 38ef0bb891f8e1e4f9e29137573f60c1, type: 3}
+    weight: 1
+  - id: Guest_Girl
+    model: {fileID: 919132149155446097, guid: dece2b22c7171104cba296da16866390, type: 3}
+    rig: {fileID: 4900000, guid: e329927fe1b73f7499c845a0ba04547d, type: 3}
+    weight: 1
+  - id: Guest_YoungMan
+    model: {fileID: 919132149155446097, guid: 2ff6ea75e2975814ca8492f044d78e13, type: 3}
+    rig: {fileID: 4900000, guid: 59b27ff2a1c52204fae8009a5585e6a5, type: 3}
+    weight: 1
+  - id: Guest_YoungWoman
+    model: {fileID: 919132149155446097, guid: e225aea2538a8eb4098b93cefc9e4aff, type: 3}
+    rig: {fileID: 4900000, guid: 4bb4fd822503992459e80eb7ded64e58, type: 3}
+    weight: 1
+  - id: Guest_SeniorMan
+    model: {fileID: 919132149155446097, guid: 603deee9c3bd8fe47bbc809a78850c8f, type: 3}
+    rig: {fileID: 4900000, guid: d03d1f078506515478e48784e5e6326b, type: 3}
+    weight: 1
+  - id: Guest_SeniorWoman
+    model: {fileID: 919132149155446097, guid: 7f9f4ea9d5ed5c24e9181983b7ef0591, type: 3}
+    rig: {fileID: 4900000, guid: 357aa3721ea643d4382366e61e720dcd, type: 3}
+    weight: 1
+  - id: Guest_BusinessMan
+    model: {fileID: 919132149155446097, guid: bce04674966e5e540a88bcd3def483b5, type: 3}
+    rig: {fileID: 4900000, guid: dcb16a7c60e92674da4bb08755a75af4, type: 3}
+    weight: 1
+  - id: Guest_BusinessWoman
+    model: {fileID: 919132149155446097, guid: f8f7c9d2526ed9347a7d2b3d1617b6f8, type: 3}
+    rig: {fileID: 4900000, guid: 71c3961e6ea79dc4db3b12f2a199f285, type: 3}
+    weight: 1
+  - id: Guest_WealthyMan
+    model: {fileID: 919132149155446097, guid: e0d8b1dcf400d4a4099860dced1c733a, type: 3}
+    rig: {fileID: 4900000, guid: 3a6921ce84a9ad14998bbea4e7a12a13, type: 3}
+    weight: 1
+  - id: Guest_WealthyWoman
+    model: {fileID: 919132149155446097, guid: 68361a51c1831d64684641711e9de8ba, type: 3}
+    rig: {fileID: 4900000, guid: b87bf56967295194aad11433edfa3018, type: 3}
+    weight: 1
+  buildings:
+  - label: Hotel
+    nameSk: "Hotel"
+    nameSkAccusative: "Hotel"
+    nameEn: "Hotel"
+    iconResource: UI/Icons/building_hotel
+    levels:
+    - {fileID: 919132149155446097, guid: d24f6cae5adced2449ace8f006f4817f, type: 3}
+    - {fileID: 919132149155446097, guid: 4d8b249ef2b23734ea3945ef7e82bc01, type: 3}
+    - {fileID: 919132149155446097, guid: 1045ce8a51dca4c4ea058a2b5f334d09, type: 3}
+    - {fileID: 919132149155446097, guid: d9a42c4efa7aa194ead23fd812e3876e, type: 3}
+    upgradeCoins:
+    - 30
+    - 50
+    - 80
+    upgradeEnergy:
+    - 4
+    - 6
+    - 10
+  - label: Restaurant
+    nameSk: "Reštaurácia"
+    nameSkAccusative: "Reštauráciu"
+    nameEn: "Restaurant"
+    iconResource: UI/Icons/building_restaurant
+    levels:
+    - {fileID: 919132149155446097, guid: d91fb704fac63244f9093a7737f21077, type: 3}
+    - {fileID: 919132149155446097, guid: 4a5a5e96549f4bb9b02a15c601354558, type: 3}
+    - {fileID: 919132149155446097, guid: 6ba8acf48f2b41c79b7e3c44a77c19bb, type: 3}
+    upgradeCoins:
+    - 25
+    - 45
+    upgradeEnergy:
+    - 3
+    - 5
+  - label: Bar
+    nameSk: "Plážový bar"
+    nameSkAccusative: "Plážový bar"
+    nameEn: "Beach bar"
+    iconResource: UI/Icons/building_bar
+    levels:
+    - {fileID: 919132149155446097, guid: ef337eb028a23e54793b070926bd9a66, type: 3}
+    - {fileID: 919132149155446097, guid: da6bbb1a8fb94835804b42d5f45da05d, type: 3}
+    - {fileID: 919132149155446097, guid: cf882bb1620f423cb17d5582931f33a2, type: 3}
+    upgradeCoins:
+    - 20
+    - 40
+    upgradeEnergy:
+    - 2
+    - 4
