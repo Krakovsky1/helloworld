@@ -7,8 +7,6 @@ public class GuestStayTimer : MonoBehaviour
 {
     [Header("UI")]
     [SerializeField] private TMP_Text timerText;
-    // Odpočet sa ukazuje priamo v tlačidle START WAVE (StartWaveButton). Text po obrazovke je preto
-    // predvolene skrytý - zapni, ak ho chceš znova vidieť.
     [SerializeField] private bool showScreenTimer = false;
 
     private Coroutine timerCoroutine;
@@ -16,11 +14,23 @@ public class GuestStayTimer : MonoBehaviour
     private bool isRunning;
     private bool isCooldown;
 
-    public bool IsRunning => isRunning;
+    // Server deadline is the source of truth across app suspension / restart.
+    private double endUnix = double.NaN;
 
-    // FR-39: pre uloženie hry - beží cooldown (true) alebo pobyt hostí (false) a koľko zostáva.
+    // Monotonic fallback used until ServerClock becomes available.
+    private double localEndRealtime = double.NaN;
+
+    public bool IsRunning => isRunning;
     public bool IsCooldown => isCooldown;
-    public float RemainingTime => remainingTime;
+
+    public float RemainingTime
+    {
+        get
+        {
+            RefreshRemaining();
+            return remainingTime;
+        }
+    }
 
     public event Action TimerFinished;
     public event Action CooldownFinished;
@@ -29,6 +39,16 @@ public class GuestStayTimer : MonoBehaviour
     {
         if (timerText != null)
             timerText.gameObject.SetActive(false);
+    }
+
+    private void OnEnable()
+    {
+        ServerClock.Synced += OnServerClockSynced;
+    }
+
+    private void OnDisable()
+    {
+        ServerClock.Synced -= OnServerClockSynced;
     }
 
     public void StartTimer(int guestCount)
@@ -50,13 +70,13 @@ public class GuestStayTimer : MonoBehaviour
         BeginCountdown(durationSeconds, true);
     }
 
-    // FR-39: pokračovanie pobytu po načítaní uloženej hry (zostávajúci čas).
+    // Restore a stay using the remaining duration calculated by SaveManager.
     public void StartStay(float durationSeconds)
     {
         BeginCountdown(Mathf.Max(0f, durationSeconds), false);
     }
 
-    private void BeginCountdown(float duration, bool isCooldown)
+    private void BeginCountdown(float duration, bool cooldown)
     {
         if (timerText == null)
         {
@@ -67,33 +87,77 @@ public class GuestStayTimer : MonoBehaviour
         if (timerCoroutine != null)
             StopCoroutine(timerCoroutine);
 
-        timerText.gameObject.SetActive(showScreenTimer);
-
-        timerText.alignment = TextAlignmentOptions.Center;
-
-        if (isCooldown)
-        {
-            GameTextView.Set(timerText, () => GameText.Get("next_wave_in", "02:00"));
-        }
-
-        timerCoroutine = StartCoroutine(
-            Countdown(duration, isCooldown)
-        );
-    }
-
-    // FR-39: čas plynie podľa skutočného času (monotónne hodiny, ako čas servera v ServerClock),
-    // nie podľa herného času - alt-tab, pauza ani Time.timeScale odpočet nezastavia
-    // a zmena času v PC ho neurýchli. Po zatvorení hry: pobyt stojí, cooldown beží ďalej podľa času servera (SaveManager).
-    private IEnumerator Countdown(float duration, bool isCooldown)
-    {
-        double endTime = Time.realtimeSinceStartupAsDouble + Mathf.Max(0f, duration);
         remainingTime = Mathf.Max(0f, duration);
         isRunning = true;
-        this.isCooldown = isCooldown;
+        isCooldown = cooldown;
 
-        int shownSeconds = -1;
-        while (remainingTime > 0f)
+        endUnix = double.NaN;
+        localEndRealtime = double.NaN;
+        SetDeadlineFromAvailableClock();
+
+        timerText.gameObject.SetActive(showScreenTimer);
+        timerText.alignment = TextAlignmentOptions.Center;
+
+        if (cooldown)
+            GameTextView.Set(timerText, () => GameText.Get("next_wave_in", "02:00"));
+
+        timerCoroutine = StartCoroutine(Countdown());
+    }
+
+    private void SetDeadlineFromAvailableClock()
+    {
+        if (ServerClock.IsSynced)
         {
+            endUnix = ServerClock.NowUnix + remainingTime;
+            localEndRealtime = double.NaN;
+        }
+        else
+        {
+            localEndRealtime = Time.realtimeSinceStartupAsDouble + remainingTime;
+            endUnix = double.NaN;
+        }
+    }
+
+    private void OnServerClockSynced()
+    {
+        if (!isRunning || !double.IsNaN(endUnix))
+            return;
+
+        // Preserve the time already elapsed on the local monotonic clock,
+        // then switch to the trusted server deadline.
+        RefreshRemaining();
+        endUnix = ServerClock.NowUnix + remainingTime;
+        localEndRealtime = double.NaN;
+    }
+
+    private void RefreshRemaining()
+    {
+        if (!isRunning)
+            return;
+
+        if (!double.IsNaN(endUnix) && ServerClock.IsSynced)
+        {
+            remainingTime = Mathf.Max(0f, (float)(endUnix - ServerClock.NowUnix));
+        }
+        else if (!double.IsNaN(localEndRealtime))
+        {
+            remainingTime = Mathf.Max(
+                0f,
+                (float)(localEndRealtime - Time.realtimeSinceStartupAsDouble));
+        }
+    }
+
+    private IEnumerator Countdown()
+    {
+        int shownSeconds = -1;
+
+        while (isRunning)
+        {
+            RefreshRemaining();
+
+            if (remainingTime <= 0f)
+                break;
+
             int seconds = Mathf.CeilToInt(remainingTime);
             if (seconds != shownSeconds)
             {
@@ -102,15 +166,18 @@ public class GuestStayTimer : MonoBehaviour
             }
 
             yield return null;
-
-            remainingTime = Mathf.Max(0f, (float)(endTime - Time.realtimeSinceStartupAsDouble));
         }
+
+        if (!isRunning)
+            yield break;
 
         remainingTime = 0f;
         UpdateTimerDisplay(isCooldown);
 
         isRunning = false;
         timerCoroutine = null;
+        endUnix = double.NaN;
+        localEndRealtime = double.NaN;
 
         if (isCooldown)
         {
@@ -133,12 +200,15 @@ public class GuestStayTimer : MonoBehaviour
         }
 
         isRunning = false;
+        remainingTime = 0f;
+        endUnix = double.NaN;
+        localEndRealtime = double.NaN;
 
         if (timerText != null)
             timerText.gameObject.SetActive(false);
     }
 
-    private void UpdateTimerDisplay(bool isCooldown)
+    private void UpdateTimerDisplay(bool cooldown)
     {
         if (timerText == null)
             return;
@@ -149,7 +219,7 @@ public class GuestStayTimer : MonoBehaviour
 
         string time = $"{minutes:00}:{seconds:00}";
 
-        if (isCooldown)
+        if (cooldown)
             GameTextView.Set(timerText, () => GameText.Get("next_wave_in", time));
         else
             GameTextView.Set(timerText, () => time);
