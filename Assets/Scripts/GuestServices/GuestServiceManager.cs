@@ -181,6 +181,111 @@ public class GuestServiceManager : MonoBehaviour
     private void Start()
     {
         _ = Roster;   // prihlásenie na zmeny personálu
+        HookWaves();
+    }
+
+    // ------------------------------------------------------------------
+    // Oprava: požiadavky hostí, ktorí už z rezortu odišli, sa mažú.
+    // Predtým ostávali v zozname aj počas ďalších vĺn (čakali stovky sekúnd a nedali sa obslúžiť).
+    // Koniec pobytu alebo odmietnutá vlna -> nevybavené požiadavky týchto hostí zmiznú a hosť
+    // už nové nepridáva. Obsluha, ktorá práve beží, sa normálne dokončí a uvoľní personál.
+    // ------------------------------------------------------------------
+
+    private GuestWaveManager waveManager;
+    private float nextCleanup;
+
+    private void HookWaves()
+    {
+        if (waveManager != null)
+            return;
+
+        waveManager = FindAnyObjectByType<GuestWaveManager>();
+        if (waveManager == null)
+            return;
+
+        waveManager.GuestStayFinished += OnGuestsLeaving;
+        waveManager.WaveRejected += OnGuestsLeaving;
+    }
+
+    private void OnGuestsLeaving(IReadOnlyList<GameObject> guests)
+    {
+        if (guests == null)
+            return;
+
+        int removed = 0;
+        foreach (GameObject guest in guests)
+        {
+            if (guest == null)
+                continue;
+
+            GuestNeeds needs = guest.GetComponent<GuestNeeds>();
+            if (needs == null)
+                needs = guest.GetComponentInChildren<GuestNeeds>(true);
+
+            removed += RemoveGuestRequests(needs);
+        }
+
+        removed += RemoveRequestsOfMissingGuests();
+
+        if (removed > 0)
+            Debug.Log("Hostia odchádzajú: odstránené nevybavené požiadavky: " + removed + ".");
+
+        PromotePendingRequests();
+        OnRequestsChanged?.Invoke();
+    }
+
+    // Odhlási hosťa a zmaže jeho nevybavené požiadavky (aj z frontu). Vráti počet zmazaných.
+    private int RemoveGuestRequests(GuestNeeds guest)
+    {
+        if (guest == null)
+            return 0;
+
+        UnregisterGuest(guest);
+        return RemoveUnassigned(request => request.Guest == guest);
+    }
+
+    // Poistka: hosť bol zničený (odplával), ale jeho požiadavka v zozname ostala.
+    private int RemoveRequestsOfMissingGuests()
+    {
+        // Unity "== null" spozná aj zničený objekt.
+        return RemoveUnassigned(request => request.Guest == null);
+    }
+
+    private int RemoveUnassigned(Predicate<ServiceRequest> match)
+    {
+        int removed = activeRequests.RemoveAll(request =>
+            request == null || (!request.IsAssigned && match(request)));
+
+        int count = pendingRequests.Count;
+        for (int i = 0; i < count; i++)
+        {
+            ServiceRequest request = pendingRequests.Dequeue();
+            if (request == null || match(request))
+            {
+                if (request != null)
+                    pendingAssignments.Remove(request);
+                removed++;
+                continue;
+            }
+            pendingRequests.Enqueue(request);
+        }
+
+        return removed;
+    }
+
+    private void Update()
+    {
+        if (Time.unscaledTime < nextCleanup)
+            return;
+        nextCleanup = Time.unscaledTime + 1f;
+
+        HookWaves();
+
+        if (RemoveRequestsOfMissingGuests() > 0)
+        {
+            PromotePendingRequests();
+            OnRequestsChanged?.Invoke();
+        }
     }
 
     // Voľné miesta na obsluhu (všetky budovy) - pre zobrazenie ďalších požiadaviek.
@@ -626,5 +731,11 @@ public class GuestServiceManager : MonoBehaviour
         if (subscribedRoster != null)
             subscribedRoster.Changed -= HandleStaffChanged;
         subscribedRoster = null;
+
+        if (waveManager != null)
+        {
+            waveManager.GuestStayFinished -= OnGuestsLeaving;
+            waveManager.WaveRejected -= OnGuestsLeaving;
+        }
     }
 }
