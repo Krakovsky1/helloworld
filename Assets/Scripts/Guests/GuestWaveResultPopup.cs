@@ -4,10 +4,13 @@ using UnityEngine.UI;
 
 // Výsledok vlny (po odchode hostí): obslúžené požiadavky, hodnotenie hostí, odmena a tlačidlo VYZDVIHNÚŤ.
 // Celé sa stavia v kóde (štýl ako okno príchodu vlny), nahrádza starý RewardPanel zo scény (GuestWaveUI).
+// NFR-10: sekcia PREČO TAKÝ VÝSLEDOK? - najviac 3 dôvody (WaveReport): odmietnutá vlna, zníženie odmeny,
+//         nevybavené požiadavky, chýbajúci personál, neskoré priradenie ...
 public class GuestWaveResultPopup : MonoBehaviour
 {
     const float PanelWidth = 520f;
-    const float PanelHeight = 640f;
+    const float WhyShift = 215f;              // NFR-10: o toľko je okno vyššie (sekcia PREČO)
+    const float PanelHeight = 640f + WhyShift;
 
     static readonly Color TitleColor = StaffUiSprites.TitleColor;
     static readonly Color ValueColor = StaffUiSprites.ValueColor;
@@ -33,6 +36,7 @@ public class GuestWaveResultPopup : MonoBehaviour
     readonly RectTransform[] barFills = new RectTransform[5];
     readonly Text[] barCounts = new Text[5];
     Text penalty;
+    Text why;   // NFR-10
     readonly Text[] rewardValues = new Text[3];
     readonly Text[] vipBonus = new Text[3];
 
@@ -139,6 +143,9 @@ public class GuestWaveResultPopup : MonoBehaviour
         }
         if (rewards.HasVipGuest)
             penalty.text += "   •   " + StaffText.T("result_vip", "VIP x{0}", "VIP x{0}", rewards.VipRewardMultiplier.ToString("0.##"));
+
+        // NFR-10: prečo taký výsledok
+        why.text = WaveReport.ExplainResult(rewards);
 
         // odmena
         int[] values = { rewards.TotalCoins, rewards.TotalEnergy, rewards.TotalResortValue };
@@ -274,15 +281,23 @@ public class GuestWaveResultPopup : MonoBehaviour
         penalty = StaffUi.CreateText("Penalty", panel, new Vector2(0f, -416f), new Vector2(PanelWidth - 60f, 26f), 18, GoodColor, TextAnchor.MiddleCenter);
         StaffUi.FitText(penalty, 12);
 
+        // --- NFR-10: prečo taký výsledok ---
+        var whyLabel = StaffUi.CreateText("WhyLabel", panel, new Vector2(0f, -446f), new Vector2(PanelWidth - 60f, 24f), 17, SubColor, TextAnchor.MiddleCenter);
+        GameTextView.Set(whyLabel, () => UiText.T("result_why", "PREČO TAKÝ VÝSLEDOK?", "WHY THIS RESULT?"));
+        var whyBox = Box("Why", new Vector2(0f, -554f), new Vector2(PanelWidth - 56f, 180f));
+        why = StaffUi.CreateText("Text", whyBox.transform, Vector2.zero, Vector2.zero, 18, ValueColor, TextAnchor.MiddleLeft);
+        StaffUi.Stretch(why.rectTransform);
+        StaffUi.FitText(why, 13, 14f, 8f);
+
         // --- odmena ---
         string[] icons = { "UI/Icons/coin", "UI/Icons/energy", "UI/Icons/value" };
         for (int i = 0; i < 3; i++)
         {
             // kolónka s energiou (i = 1) je posunutá o 10 px doľava, aby nebola natlačená na hodnotu rezortu
             float x = (i - 1f) * 152f + (i == 1 ? -10f : 0f);
-            var pill = Box("Reward" + i, new Vector2(x + 10f, -470f), new Vector2(124f, 50f));
+            var pill = Box("Reward" + i, new Vector2(x + 10f, -470f - WhyShift), new Vector2(124f, 50f));
             var icon = StaffUi.CreateUi("Icon", panel);
-            StaffUi.Place(icon, new Vector2(x - 52f, -470f), new Vector2(58f, 58f));
+            StaffUi.Place(icon, new Vector2(x - 52f, -470f - WhyShift), new Vector2(58f, 58f));
             var iconImage = icon.AddComponent<Image>();
             iconImage.sprite = Resources.Load<Sprite>(icons[i]);
             iconImage.preserveAspect = true;
@@ -290,7 +305,7 @@ public class GuestWaveResultPopup : MonoBehaviour
             // menšie písmo a text začína až za ikonkou; väčšia suma (napr. +12 500) sa ešte zmenší, neprelína
             rewardValues[i] = StaffUi.CreateRowText(pill.transform, "Value", 30f, 88f, 22, ValueColor, TextAnchor.MiddleCenter);
             StaffUi.FitText(rewardValues[i], 12);
-            vipBonus[i] = StaffUi.CreateText("Vip", panel, new Vector2(x + 10f, -506f), new Vector2(124f, 20f), 15, VipColor, TextAnchor.MiddleCenter);
+            vipBonus[i] = StaffUi.CreateText("Vip", panel, new Vector2(x + 10f, -506f - WhyShift), new Vector2(124f, 20f), 15, VipColor, TextAnchor.MiddleCenter);
             vipBonus[i].gameObject.SetActive(false);
         }
 

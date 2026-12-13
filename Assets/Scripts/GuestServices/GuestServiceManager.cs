@@ -141,6 +141,8 @@ public class GuestServiceManager : MonoBehaviour
 
     public event Action OnRequestsChanged;
     public event Action<int> OnRatingRecorded;
+    // NFR-10: hodnotená požiadavka a čas čakania (s) - pre vysvetlenie výsledku vlny (WaveReport).
+    public event Action<ServiceRequest, float> OnRequestRated;
 
     private void Awake()
     {
@@ -444,6 +446,7 @@ public class GuestServiceManager : MonoBehaviour
                   " s. Hodnotenie: " + request.Stars + "/5" + (bonus > 0 ? " (bonus zamestnanca +" + bonus + ")" : ""));
 
         OnRatingRecorded?.Invoke(request.Stars);
+        OnRequestRated?.Invoke(request, responseTime);
 
         request.ServiceEndsAt = Time.time + serviceDuration;
         Coroutine routine = StartCoroutine(CompleteService(request, serviceDuration));

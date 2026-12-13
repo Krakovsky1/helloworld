@@ -234,6 +234,15 @@ public class GuestRequestDrawer : MonoBehaviour
         row.sub.color = waited <= 10f ? SubColor : waited <= 15f ? WarnColor : BadColor;
 
         bool can = services != null && services.CanAssign(request);
+
+        // NFR-10: keď sa požiadavka nedá priradiť, hráč vidí prečo (napr. "Plážový bar: personál obsadený").
+        if (!can)
+        {
+            string why = ProblemText.WhyCannotAssign(request);
+            if (!string.IsNullOrEmpty(why))
+                row.sub.text = Mathf.FloorToInt(waited) + " s  •  " + why;
+        }
+
         row.button.interactable = can;
         row.buttonImage.sprite = can ? UpgradePopup.Sprites.Green : UpgradePopup.Sprites.Gray;
         row.buttonText.text = GameText.GetOr("assign", StaffText.T("request_assign", "PRIRADIŤ", "ASSIGN"));
