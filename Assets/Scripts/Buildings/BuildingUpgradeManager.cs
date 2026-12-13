@@ -121,6 +121,12 @@ public class BuildingUpgradeManager : MonoBehaviour
 
     void Start()
     {
+        // NFR-28: typy budov (modely úrovní, ceny, ikonky) sa berú z konfigurácie obsahu, ak existuje
+        // (Resources/Config/GameContent.asset). Inak platí zoznam Types zo scény.
+        var content = GameContentConfig.Load();
+        var configured = content != null ? content.BuildingTypes() : null;
+        if (configured != null) types = configured;
+
         if (types == null || types.Length == 0)
         {
             Debug.LogWarning("BuildingUpgradeManager: nie sú nastavené typy budov.");
@@ -369,7 +375,11 @@ public class BuildingUpgradeManager : MonoBehaviour
         {
             case "Restaurant": return accusative ? "Reštauráciu" : "Reštaurácia";
             case "Bar": return "Plážový bar";
-            default: return label;
+            default:
+                // NFR-28: nová budova z konfigurácie obsahu má vlastný názov (SK / EN)
+                var content = GameContentConfig.Load();
+                string configured = content != null ? content.BuildingName(label, accusative) : null;
+                return string.IsNullOrEmpty(configured) ? label : configured;
         }
     }
 
