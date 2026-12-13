@@ -237,6 +237,7 @@ public abstract class BuildSpot : MonoBehaviour
             : new Construction(target, seconds).WithPayment(coins, energy, 0);
         punch = 1f;
         shownLabel = null;
+        GameEventLog.UpgradeStarted(Label, target, withGems ? 0 : coins, withGems ? 0 : energy, withGems ? gems : 0, seconds);   // FR-41
         if (construction.IsDone) CompleteConstruction();
         SaveManager.RequestSave();   // FR-39: začiatok stavby
         return true;
@@ -255,6 +256,7 @@ public abstract class BuildSpot : MonoBehaviour
         }
 
         Debug.Log(nameNominative + ": stavba urýchlená za " + cost + " drahokamov.");
+        GameEventLog.UpgradeSpedUp(Label, construction.targetLevel, cost);   // FR-41
         CompleteConstruction();
     }
 
@@ -272,6 +274,7 @@ public abstract class BuildSpot : MonoBehaviour
 
         Debug.Log(nameNominative + ": stavba Level " + c.targetLevel + " zrušená, vrátené " + c.paidCoins + " mincí, " +
                   c.paidEnergy + " energie, " + c.paidGems + " drahokamov.");
+        GameEventLog.UpgradeCancelled(Label, c.targetLevel, c.paidCoins, c.paidEnergy, c.paidGems);   // FR-41
         SaveManager.RequestSave();   // FR-39: zrušenie stavby
     }
 
@@ -298,6 +301,7 @@ public abstract class BuildSpot : MonoBehaviour
             Debug.Log(nameNominative + ": vylepšený na Level " + Level + "/" + maxLevel);
         }
 
+        GameEventLog.UpgradeDone(Label, Level, maxLevel);   // FR-41
         LevelChanged?.Invoke(Level);
         SaveManager.RequestSave();   // FR-39: koniec stavby
     }
