@@ -210,6 +210,7 @@ public class StaffBuildingButtons : MonoBehaviour
         var colors = button.colors;
         colors.highlightedColor = new Color(1f, 0.95f, 0.8f, 1f);
         colors.pressedColor = new Color(0.8f, 0.75f, 0.65f, 1f);
+        colors.fadeDuration = 0f;
         button.colors = colors;
         string l = label;
         button.onClick.AddListener(() => OpenFor(l));

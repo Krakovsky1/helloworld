@@ -438,6 +438,7 @@ public class GuestRequestDrawer : MonoBehaviour
         var colors = tabButton.colors;
         colors.highlightedColor = new Color(1f, 0.95f, 0.8f, 1f);
         colors.pressedColor = new Color(0.8f, 0.75f, 0.65f, 1f);
+        colors.fadeDuration = 0f;
         tabButton.colors = colors;
         tabButton.onClick.AddListener(Toggle);
 

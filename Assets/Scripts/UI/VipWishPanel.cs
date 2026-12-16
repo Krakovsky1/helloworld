@@ -267,6 +267,7 @@ public class VipWishPanel : MonoBehaviour
             buttons[i].targetGraphic = buttonImages[i];
             var colors = buttons[i].colors;
             colors.disabledColor = Color.white;
+            colors.fadeDuration = 0f;
             buttons[i].colors = colors;
             buttonLabels[i] = CreateText("ButtonLabel" + i, buttonRect, Vector2.zero, new Vector2(150f, 46f), 16, Color.white);
             buttonLabels[i].fontStyle = FontStyle.Bold;

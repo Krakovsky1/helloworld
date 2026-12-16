@@ -188,6 +188,10 @@ public class StaffPicker : MonoBehaviour
         if (services == null || request == null || row.employee == null) return;
 
         var chosen = row.employee;
+        // Reserving the employee notifies the roster synchronously. Avoid
+        // rebuilding the picker just before it closes on success.
+        var roster = StaffRoster.Instance;
+        if (roster != null) roster.Changed -= Refresh;
         if (services.AssignRequest(request, chosen))
         {
             Debug.Log("FR-15: požiadavku obsluhuje " + chosen.name + " (" + chosen.stars + "★).");
@@ -195,6 +199,7 @@ public class StaffPicker : MonoBehaviour
         }
         else
         {
+            if (roster != null && IsOpen) roster.Changed += Refresh;
             ShowMessage(StaffText.T("staff_pick_failed", "Zamestnanca sa nepodarilo priradiť.", "The employee could not be assigned."), ErrorColor);
             Refresh();
         }

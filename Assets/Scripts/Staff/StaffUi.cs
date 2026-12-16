@@ -72,6 +72,7 @@ public static class StaffUi
         colors.highlightedColor = new Color(1f, 0.97f, 0.88f, 1f);
         colors.pressedColor = new Color(0.8f, 0.78f, 0.72f, 1f);
         colors.disabledColor = Color.white;   // zakázané tlačidlo má sivý sprite
+        colors.fadeDuration = 0f;
         button.colors = colors;
 
         var labelGo = CreateUi("Label", go.transform);
@@ -172,7 +173,7 @@ public static class StaffUi
     public static float OpenScale(ref float openAnim)
     {
         if (openAnim <= 0f) return 1f;
-        openAnim = Mathf.Max(0f, openAnim - Time.unscaledDeltaTime * 7f);
+        openAnim = Mathf.Max(0f, openAnim - Time.unscaledDeltaTime / 0.06f);
         float t = 1f - openAnim;
         float back = 1f + 2.70158f * Mathf.Pow(t - 1f, 3f) + 1.70158f * Mathf.Pow(t - 1f, 2f);
         return 0.85f + 0.15f * back;

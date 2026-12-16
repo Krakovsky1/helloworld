@@ -73,6 +73,30 @@ public class StaffPanel : MonoBehaviour
         return p;
     }
 
+    // NFR-03: prepare expensive procedural sprites after the island's first frame.
+    // Open can still build immediately if the player taps during preparation.
+    System.Collections.IEnumerator Start()
+    {
+        yield return null;
+        if (built) yield break;
+        _ = StaffUiSprites.Panel;
+        yield return null;
+        if (built) yield break;
+        _ = StaffUiSprites.Green;
+        _ = StaffUiSprites.WoodButton;
+        _ = StaffUiSprites.Gray;
+        yield return null;
+        if (built) yield break;
+        Build();
+        yield return null;
+        if (IsOpen) yield break;
+
+        // Populate pooled rows while hidden. Open refreshes the current data.
+        roster = StaffRoster.Instance;
+        if (roster != null && roster.AvailableBuildings().Count > 0)
+            Populate();
+    }
+
     /// <summary>FR-13: otvorí panel personálu na karte budovy (Hotel, Restaurant, Bar, Pool, Wellness).</summary>
     public void Open(string label, string displayName = null)
     {
@@ -119,7 +143,11 @@ public class StaffPanel : MonoBehaviour
 
     void Refresh()
     {
-        if (!IsOpen) return;
+        if (IsOpen) Populate();
+    }
+
+    void Populate()
+    {
 
         if (roster == null)
         {

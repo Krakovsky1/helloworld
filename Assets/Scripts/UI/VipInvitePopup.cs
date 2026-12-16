@@ -562,6 +562,7 @@ public class VipInvitePopup : MonoBehaviour
         colors.highlightedColor = new Color(1f, 0.97f, 0.88f, 1f);
         colors.pressedColor = new Color(0.8f, 0.78f, 0.72f, 1f);
         colors.disabledColor = Color.white;   // vzhľad zakázaného tlačidla rieši šedý sprite
+        colors.fadeDuration = 0f;
         button.colors = colors;
 
         text = CreateText("Label", go.transform, Vector2.zero, Vector2.zero, fontSize, ValueColor, TextAnchor.MiddleCenter);
