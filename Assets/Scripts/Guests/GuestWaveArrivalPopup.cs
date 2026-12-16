@@ -59,7 +59,6 @@ public class GuestWaveArrivalPopup : MonoBehaviour
         var popup = go.AddComponent<GuestWaveArrivalPopup>();
         popup.onAccept = accept;
         popup.onReject = reject;
-        popup.Build();
         return popup;
     }
 
@@ -67,6 +66,8 @@ public class GuestWaveArrivalPopup : MonoBehaviour
 
     public void Show(IReadOnlyList<GameObject> guests)
     {
+        if (root == null) Build();
+
         foreach (var card in cards)
         {
             card.guest = null;

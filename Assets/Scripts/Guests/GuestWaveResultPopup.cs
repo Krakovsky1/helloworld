@@ -50,12 +50,13 @@ public class GuestWaveResultPopup : MonoBehaviour
         var go = new GameObject("GuestWaveResultPopup");
         var popup = go.AddComponent<GuestWaveResultPopup>();
         popup.onClaim = claim;
-        popup.Build();
         return popup;
     }
 
     public void Show(WaveRewardManager rewardManager, GuestServiceManager serviceManager)
     {
+        if (root == null) Build();
+
         rewards = rewardManager;
         services = serviceManager;
         root.SetActive(true);

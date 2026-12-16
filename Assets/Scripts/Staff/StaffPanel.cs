@@ -70,7 +70,6 @@ public class StaffPanel : MonoBehaviour
         var go = new GameObject("StaffPanel");
         go.transform.SetParent(parent, false);
         var p = go.AddComponent<StaffPanel>();
-        p.Build();
         return p;
     }
 

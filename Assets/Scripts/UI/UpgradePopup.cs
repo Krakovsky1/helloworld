@@ -128,7 +128,6 @@ public class UpgradePopup : MonoBehaviour
         var go = new GameObject("UpgradePopup");
         go.transform.SetParent(parent, false);
         var popup = go.AddComponent<UpgradePopup>();
-        popup.Build();
         return popup;
     }
 

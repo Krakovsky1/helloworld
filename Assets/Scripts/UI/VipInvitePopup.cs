@@ -84,7 +84,6 @@ public class VipInvitePopup : MonoBehaviour
         go.transform.SetParent(parent, false);
         var popup = go.AddComponent<VipInvitePopup>();
         popup.manager = manager;
-        popup.Build();
         return popup;
     }
 
