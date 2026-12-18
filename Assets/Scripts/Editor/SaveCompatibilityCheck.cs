@@ -220,6 +220,8 @@ public static class SaveCompatibilityCheck
         }
         if (File.Exists(save + SaveManager.BackupSuffix)) File.Delete(save + SaveManager.BackupSuffix);
         File.Copy(path, save, true);
+        // NFR-19: vzorky sú zo starších verzií bez podpisu - zariadenie sa správa ako po aktualizácii hry.
+        SaveIntegrity.ForgetSignedFlag();
 
         Debug.Log("NFR-17 | Vzorka " + Path.GetFileName(path) + " nahraná ako uložená hra. Stlač Play a skontroluj " +
                   "mince, drahokamy, energiu, hodnotu rezortu, úrovne budov, personál a číslo vlny.");

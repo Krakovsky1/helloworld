@@ -19,6 +19,8 @@ using UnityEngine.SceneManagement;
 // Súbor: Application.persistentDataPath/save.json (zapisuje sa cez dočasný súbor, aby sa nepoškodil).
 // NFR-17: pred každým prepísaním sa predchádzajúca verzia odloží do save.json.bak. Ak save.json chýba
 // alebo sa nedá načítať, použije sa záloha. Staršie verzie súboru sa po načítaní prevedú (SaveData.Migrate).
+// NFR-19: súbor je podpísaný (SaveIntegrity). Upravený súbor (napr. ručne zvýšené mince) sa odmietne,
+// odloží sa ako save.json.tampered a načíta sa záloha save.json.bak - ak je aj tá upravená, začína sa nová hra.
 // Ochrana: ak sa skripty prekompilujú počas Play módu (Unity načíta novú verziu kódu), ukladanie sa vypne
 // až do reštartu hry - inak by sa do súboru zapísali nuly (statické Instance sú po prekompilovaní null).
 // Vymazanie uloženej hry: Tools > Tropical Resort > Vymazať uloženú hru.
@@ -71,6 +73,8 @@ public class SaveManager : MonoBehaviour
             if (File.Exists(SavePath)) File.Delete(SavePath);
             if (File.Exists(SavePath + ".tmp")) File.Delete(SavePath + ".tmp");
             if (File.Exists(SavePath + BackupSuffix)) File.Delete(SavePath + BackupSuffix);
+            if (File.Exists(SavePath + ".tampered")) File.Delete(SavePath + ".tampered");
+            if (File.Exists(SavePath + BackupSuffix + ".tampered")) File.Delete(SavePath + BackupSuffix + ".tampered");
             Debug.Log("FR-39 | Uložená hra vymazaná: " + SavePath);
         }
         catch (Exception e)
@@ -233,7 +237,23 @@ public class SaveManager : MonoBehaviour
 
         try
         {
-            var data = JsonUtility.FromJson<SaveData>(File.ReadAllText(path));
+            string json = File.ReadAllText(path);
+
+            // NFR-19: kontrola podpisu ešte pred načítaním hodnôt.
+            var integrity = SaveIntegrity.Verify(json, out string reason);
+            if (integrity == SaveIntegrity.Result.Tampered)
+            {
+                Debug.LogWarning("NFR-19 | Uložená hra bola upravená mimo hry (" + reason + "): " + path +
+                                 " - nenačíta sa.");
+                GameEventLog.Record("integrity_fail", "save", -1, 0, 0, 0,
+                    GameEventLog.Pairs("file", Path.GetFileName(path), "reason", reason));
+                try { File.Copy(path, path + ".tampered", true); } catch (Exception) { }
+                return null;
+            }
+            if (integrity == SaveIntegrity.Result.Unsigned)
+                Debug.Log("NFR-19 | " + Path.GetFileName(path) + ": starší súbor bez podpisu - podpíše sa pri ďalšom uložení.");
+
+            var data = JsonUtility.FromJson<SaveData>(json);
             if (data == null) throw new Exception("prázdny súbor");
             Debug.Log("FR-39 | Načítaná uložená hra: " + path + " (verzia " + data.version + ")");
             return data;
@@ -433,7 +453,8 @@ public class SaveManager : MonoBehaviour
         try
         {
             var data = Capture();
-            string json = JsonUtility.ToJson(data, true);
+            data.signature = "";
+            string json = SaveIntegrity.Sign(JsonUtility.ToJson(data, true));   // NFR-19
             string path = SavePath;
             string tmp = path + ".tmp";
 

@@ -19,6 +19,9 @@ public class SaveData
 
     public double savedAtUnix = -1;
 
+    // NFR-19: podpis obsahu súboru (HMAC-SHA256, viď SaveIntegrity). Prázdny = starší súbor bez podpisu.
+    public string signature = "";
+
     public ResourcesSave resources = new ResourcesSave();
     public List<BuildingSave> buildings = new List<BuildingSave>();
     public List<BuildingSave> buildSpots = new List<BuildingSave>();
