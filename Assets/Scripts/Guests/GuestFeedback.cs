@@ -306,7 +306,7 @@ public class GuestFeedback : MonoBehaviour
         var scaler = gameObject.AddComponent<CanvasScaler>();
         scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
         scaler.referenceResolution = new Vector2(1920f, 1080f);
-        scaler.matchWidthOrHeight = 0.5f;
+        scaler.matchWidthOrHeight = 1f;
     }
 
     static void Blob(string name, Transform parent, Sprite sprite, Vector2 anchored, Vector2 size, Color color)

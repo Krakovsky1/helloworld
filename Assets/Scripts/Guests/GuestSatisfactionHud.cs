@@ -187,7 +187,7 @@ public class GuestSatisfactionHud : MonoBehaviour
         var scaler = gameObject.AddComponent<CanvasScaler>();
         scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
         scaler.referenceResolution = new Vector2(1920f, 1080f);
-        scaler.matchWidthOrHeight = 0.5f;
+        scaler.matchWidthOrHeight = 1f;
 
         var pill = CreateUi("Satisfaction", transform);
         bar = pill.GetComponent<RectTransform>();
