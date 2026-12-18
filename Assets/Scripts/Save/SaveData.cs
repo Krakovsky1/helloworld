@@ -2,12 +2,21 @@ using System;
 using System.Collections.Generic;
 
 // FR-39: Obsah uloženej hry.
+//
+// NFR-17: kompatibilita so staršími uloženými hrami. Pravidlá pri zmene tejto štruktúry:
+//   - polia NEPREMENOVÁVAŤ, NEMAZAŤ a NEMENIŤ ich typ (JsonUtility by starú hodnotu potichu zahodil),
+//   - nové pole pridať s rozumnou počiatočnou hodnotou (staré súbory ho nemajú, ostane táto hodnota),
+//   - ak sa význam alebo formát poľa predsa musí zmeniť: zvýšiť CurrentVersion a doplniť prevod do Migrate,
+//   - po zmene spustiť Tools > Tropical Resort > Overiť kompatibilitu uložených hier.
 [Serializable]
 public class SaveData
 {
+    // 1 = FR-39 a všetky doterajšie rozšírenia (personál, stavby s platbou, VIP priania...) - len pridané polia.
     public const int CurrentVersion = 1;
 
+    // Číslo verzie formátu súboru (všetky doterajšie uložené hry majú 1).
     public int version = CurrentVersion;
+
     public double savedAtUnix = -1;
 
     public ResourcesSave resources = new ResourcesSave();
@@ -16,6 +25,43 @@ public class SaveData
     public StaffSave staff = new StaffSave();
     public WaveSave wave = new WaveSave();
     public VipSave vip = new VipSave();
+
+    // Prevedie načítané dáta zo staršej verzie na aktuálnu. Volá SaveManager po načítaní súboru.
+    public static void Migrate(SaveData data)
+    {
+        if (data == null) return;
+
+        if (data.version > CurrentVersion)
+        {
+            UnityEngine.Debug.LogWarning("NFR-17 | Uložená hra je z novšej verzie hry (" + data.version +
+                                         " > " + CurrentVersion + "). Načítajú sa známe údaje.");
+            return;
+        }
+
+        // neplatné / chýbajúce číslo verzie - štruktúra je rovnaká ako verzia 1
+        if (data.version < 1) data.version = 1;
+
+        // Sem pribudnú ďalšie kroky, napr.:
+        // if (data.version < 2) { ...prevod...; data.version = 2; }
+
+        // Polia, ktoré v starých súboroch mohli chýbať úplne.
+        if (data.resources == null) data.resources = new ResourcesSave();
+        if (data.buildings == null) data.buildings = new List<BuildingSave>();
+        if (data.buildSpots == null) data.buildSpots = new List<BuildingSave>();
+        if (data.staff == null) data.staff = new StaffSave();
+        if (data.wave == null) data.wave = new WaveSave();
+        if (data.vip == null) data.vip = new VipSave();
+        if (data.staff.employees == null) data.staff.employees = new List<EmployeeSave>();
+        if (data.staff.initializedBuildings == null) data.staff.initializedBuildings = new List<string>();
+        if (data.wave.guests == null) data.wave.guests = new List<GuestSave>();
+        if (data.wave.ratings == null) data.wave.ratings = new int[6];
+        else if (data.wave.ratings.Length < 6) Array.Resize(ref data.wave.ratings, 6);   // hodnoty ostanú
+        if (data.vip.offerIds == null) data.vip.offerIds = new List<string>();
+        if (data.vip.wishKinds == null) data.vip.wishKinds = new List<int>();
+        if (data.vip.wishStates == null) data.vip.wishStates = new List<int>();
+
+        data.version = CurrentVersion;
+    }
 }
 
 [Serializable]

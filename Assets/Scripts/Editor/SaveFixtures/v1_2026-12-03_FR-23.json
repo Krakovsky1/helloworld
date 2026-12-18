@@ -1,0 +1,108 @@
+{
+    "version": 1,
+    "savedAtUnix": 1764781800.0,
+    "resources": {
+        "coins": 4120,
+        "gems": 640,
+        "energy": 22,
+        "resortValue": 148
+    },
+    "buildings": [
+        {
+            "label": "Hotel",
+            "level": 3,
+            "constructionTarget": 0,
+            "constructionDuration": 0.0,
+            "constructionEndUnix": -1.0,
+            "constructionPaidCoins": 0,
+            "constructionPaidEnergy": 0,
+            "constructionPaidGems": 0
+        },
+        {
+            "label": "Restaurant",
+            "level": 2,
+            "constructionTarget": 0,
+            "constructionDuration": 0.0,
+            "constructionEndUnix": -1.0,
+            "constructionPaidCoins": 0,
+            "constructionPaidEnergy": 0,
+            "constructionPaidGems": 0
+        },
+        {
+            "label": "Bar",
+            "level": 2,
+            "constructionTarget": 3,
+            "constructionDuration": 300.0,
+            "constructionEndUnix": 1764782100.0,
+            "constructionPaidCoins": 900,
+            "constructionPaidEnergy": 15,
+            "constructionPaidGems": 0
+        }
+    ],
+    "buildSpots": [
+        {
+            "label": "Pool",
+            "level": 2,
+            "constructionTarget": 0,
+            "constructionDuration": 0.0,
+            "constructionEndUnix": -1.0,
+            "constructionPaidCoins": 0,
+            "constructionPaidEnergy": 0,
+            "constructionPaidGems": 0
+        },
+        {
+            "label": "Wellness",
+            "level": 1,
+            "constructionTarget": 0,
+            "constructionDuration": 0.0,
+            "constructionEndUnix": -1.0,
+            "constructionPaidCoins": 0,
+            "constructionPaidEnergy": 0,
+            "constructionPaidGems": 0
+        }
+    ],
+    "staff": {
+        "totalStaff": 8
+    },
+    "wave": {
+        "waveNumber": 5,
+        "active": false,
+        "guestCount": 0,
+        "boatIndex": 1,
+        "decisionMade": false,
+        "accepted": false,
+        "departureDone": false,
+        "stayEndUnix": -1.0,
+        "stayRemaining": -1.0,
+        "cooldownEndUnix": -1.0,
+        "cooldownRemaining": -1.0,
+        "roomCount": 0,
+        "relaxCount": 0,
+        "foodCount": 0,
+        "drinkCount": 0,
+        "ratings": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+        ],
+        "guests": [],
+        "rewardsPending": false,
+        "pendingCoins": 0,
+        "pendingEnergy": 0,
+        "pendingResortValue": 0,
+        "rewardGuestCount": 0,
+        "ratingPenaltyApplied": false,
+        "ratingsBelowFiveAtWaveEnd": 0,
+        "totalRatingsAtWaveEnd": 0
+    },
+    "vip": {
+        "offerIds": [
+            "travel_vlogger"
+        ],
+        "invitedId": "travel_vlogger",
+        "invitedForWave": 6
+    }
+}
