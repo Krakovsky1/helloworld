@@ -23,7 +23,9 @@ public sealed class GameLanguageSelector : MonoBehaviour
             if (canvas.GetComponentInChildren<GameLanguageSelector>(true) != null) return;
             var panel = new GameObject("LanguageSelector", typeof(RectTransform), typeof(GameLanguageSelector));
             panel.layer = canvas.gameObject.layer;
-            panel.transform.SetParent(canvas.transform, false);
+            Transform parent = canvas.transform.Find("SafeArea");
+            if (parent == null) parent = canvas.transform;
+            panel.transform.SetParent(parent, false);
             var rect = (RectTransform)panel.transform;
             rect.anchorMin = rect.anchorMax = rect.pivot = new Vector2(1f, 0f);
             rect.anchoredPosition = new Vector2(-40f, 35f);
