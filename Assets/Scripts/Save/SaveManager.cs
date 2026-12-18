@@ -17,11 +17,16 @@ using UnityEngine.SceneManagement;
 // Navyše každé 4 s a pri prepnutí / zatvorení aplikácie. Viac zmien v jednom snímku = jedno uloženie.
 //
 // Súbor: Application.persistentDataPath/save.json (zapisuje sa cez dočasný súbor, aby sa nepoškodil).
+// NFR-17: pred každým prepísaním sa predchádzajúca verzia odloží do save.json.bak. Ak save.json chýba
+// alebo sa nedá načítať, použije sa záloha. Staršie verzie súboru sa po načítaní prevedú (SaveData.Migrate).
+// Ochrana: ak sa skripty prekompilujú počas Play módu (Unity načíta novú verziu kódu), ukladanie sa vypne
+// až do reštartu hry - inak by sa do súboru zapísali nuly (statické Instance sú po prekompilovaní null).
 // Vymazanie uloženej hry: Tools > Tropical Resort > Vymazať uloženú hru.
 // Objekt sa vytvorí sám na ostrove, v scéne netreba nič nastavovať.
 public class SaveManager : MonoBehaviour
 {
     public const string FileName = "save.json";
+    public const string BackupSuffix = ".bak";
     const float AutosaveInterval = 4f;
     const float WaitForServerTime = 6f;   // s - pri obnove cooldownu počkáme na čas servera (offline sa pokračuje bez neho)
 
@@ -29,7 +34,12 @@ public class SaveManager : MonoBehaviour
     public static string SavePath => Path.Combine(Application.persistentDataPath, FileName);
 
     // true po načítaní uloženej hry (pred tým sa nesmie ukladať, inak by sa prepísala počiatočnými hodnotami)
-    public bool IsReady { get; private set; }
+    // NonSerialized: po prekompilovaní skriptov počas hry sa vynuluje -> ukladanie sa zastaví (NFR-17).
+    public bool IsReady => ready;
+    [NonSerialized] bool ready;
+
+    // Prežije prekompilovanie skriptov (serializované pole) - podľa neho sa pozná, že hra už bola načítaná.
+    [SerializeField, HideInInspector] bool loadedOnce;
 
     static bool dirty;
     static bool suppressed;   // uložená hra bola vymazaná počas hry - do reštartu sa neukladá
@@ -60,6 +70,7 @@ public class SaveManager : MonoBehaviour
         {
             if (File.Exists(SavePath)) File.Delete(SavePath);
             if (File.Exists(SavePath + ".tmp")) File.Delete(SavePath + ".tmp");
+            if (File.Exists(SavePath + BackupSuffix)) File.Delete(SavePath + BackupSuffix);
             Debug.Log("FR-39 | Uložená hra vymazaná: " + SavePath);
         }
         catch (Exception e)
@@ -130,6 +141,15 @@ public class SaveManager : MonoBehaviour
         ServerClock.EnsureExists();
     }
 
+    void OnEnable()
+    {
+        // Skripty sa prekompilovali počas hry: objekt zostal, ale statické Instance (zdroje, personál, VIP...)
+        // sú prázdne a Start sa znova nespustí. Ukladanie by zapísalo nuly, preto ostáva vypnuté.
+        if (loadedOnce && !ready)
+            Debug.LogWarning("FR-39 / NFR-17 | Skripty sa prekompilovali počas hry - ukladanie je vypnuté, " +
+                             "aby sa uložený postup neprepísal nulami. Reštartuj Play mód.");
+    }
+
     // ------------------------------------------------------------------
     // Načítanie
     // ------------------------------------------------------------------
@@ -174,7 +194,8 @@ public class SaveManager : MonoBehaviour
         }
 
         Subscribe(true);
-        IsReady = true;
+        ready = true;
+        loadedOnce = true;
         dirty = true;   // hneď ulož stav po načítaní
     }
 
@@ -192,20 +213,39 @@ public class SaveManager : MonoBehaviour
     SaveData ReadFile()
     {
         string path = SavePath;
+        string backup = path + BackupSuffix;
+
+        var data = TryRead(path, true);
+        if (data == null && File.Exists(backup))
+        {
+            data = TryRead(backup, false);
+            if (data != null) Debug.LogWarning("FR-39 / NFR-17 | Použitá záloha uloženej hry: " + backup);
+        }
+        if (data == null) return null;
+
+        SaveData.Migrate(data);
+        return data;
+    }
+
+    static SaveData TryRead(string path, bool keepCorruptCopy)
+    {
         if (!File.Exists(path)) return null;
 
         try
         {
             var data = JsonUtility.FromJson<SaveData>(File.ReadAllText(path));
             if (data == null) throw new Exception("prázdny súbor");
-            Debug.Log("FR-39 | Načítaná uložená hra: " + path);
+            Debug.Log("FR-39 | Načítaná uložená hra: " + path + " (verzia " + data.version + ")");
             return data;
         }
         catch (Exception e)
         {
-            // Poškodený súbor odložíme bokom, aby sa hra dala hrať ďalej.
-            Debug.LogWarning("FR-39 | Uloženú hru sa nepodarilo načítať (" + e.Message + "). Začína sa nová hra.");
-            try { File.Copy(path, path + ".corrupt", true); } catch (Exception) { }
+            // Poškodený súbor odložíme bokom, aby sa hra dala hrať ďalej (skúsi sa záloha).
+            Debug.LogWarning("FR-39 | Uloženú hru sa nepodarilo načítať (" + path + ": " + e.Message + ").");
+            if (keepCorruptCopy)
+            {
+                try { File.Copy(path, path + ".corrupt", true); } catch (Exception) { }
+            }
             return null;
         }
     }
@@ -381,7 +421,14 @@ public class SaveManager : MonoBehaviour
     {
         dirty = false;
         autosaveTimer = 0f;
-        if (suppressed) return;
+        if (suppressed || !ready) return;
+
+        // NFR-17: bez zdrojov (napr. po prekompilovaní skriptov) by sa zapísali nuly - radšej neukladať.
+        if (ResortResources.Instance == null)
+        {
+            Debug.LogWarning("FR-39 / NFR-17 | ResortResources chýba - hra sa neuloží, aby sa postup neprepísal nulami.");
+            return;
+        }
 
         try
         {
@@ -394,7 +441,8 @@ public class SaveManager : MonoBehaviour
 
             if (File.Exists(path))
             {
-                File.Replace(tmp, path, null);
+                // predchádzajúca verzia ostane ako záloha (save.json.bak)
+                File.Replace(tmp, path, path + BackupSuffix);
             }
             else
             {

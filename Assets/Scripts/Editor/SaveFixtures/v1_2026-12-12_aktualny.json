@@ -1,0 +1,186 @@
+{
+    "version": 1,
+    "savedAtUnix": 1765543800.0,
+    "resources": {
+        "coins": 6875,
+        "gems": 455,
+        "energy": 41,
+        "resortValue": 212
+    },
+    "buildings": [
+        {
+            "label": "Hotel",
+            "level": 3,
+            "constructionTarget": 4,
+            "constructionDuration": 600.0,
+            "constructionEndUnix": 1765544400.0,
+            "constructionPaidCoins": 2500,
+            "constructionPaidEnergy": 30,
+            "constructionPaidGems": 0
+        },
+        {
+            "label": "Restaurant",
+            "level": 3,
+            "constructionTarget": 0,
+            "constructionDuration": 0.0,
+            "constructionEndUnix": -1.0,
+            "constructionPaidCoins": 0,
+            "constructionPaidEnergy": 0,
+            "constructionPaidGems": 0
+        },
+        {
+            "label": "Bar",
+            "level": 2,
+            "constructionTarget": 0,
+            "constructionDuration": 0.0,
+            "constructionEndUnix": -1.0,
+            "constructionPaidCoins": 0,
+            "constructionPaidEnergy": 0,
+            "constructionPaidGems": 0
+        }
+    ],
+    "buildSpots": [
+        {
+            "label": "Pool",
+            "level": 2,
+            "constructionTarget": 0,
+            "constructionDuration": 0.0,
+            "constructionEndUnix": -1.0,
+            "constructionPaidCoins": 0,
+            "constructionPaidEnergy": 0,
+            "constructionPaidGems": 0
+        },
+        {
+            "label": "Wellness",
+            "level": 2,
+            "constructionTarget": 0,
+            "constructionDuration": 0.0,
+            "constructionEndUnix": -1.0,
+            "constructionPaidCoins": 0,
+            "constructionPaidEnergy": 0,
+            "constructionPaidGems": 0
+        }
+    ],
+    "staff": {
+        "totalStaff": 9,
+        "employees": [
+            {
+                "id": 1,
+                "name": "Eva M.",
+                "stars": 2,
+                "building": "Hotel"
+            },
+            {
+                "id": 2,
+                "name": "Tomáš K.",
+                "stars": 1,
+                "building": "Restaurant"
+            },
+            {
+                "id": 5,
+                "name": "Lucia B.",
+                "stars": 3,
+                "building": "Bar"
+            }
+        ],
+        "initializedBuildings": [
+            "Hotel",
+            "Restaurant",
+            "Bar",
+            "Pool",
+            "Wellness"
+        ]
+    },
+    "wave": {
+        "waveNumber": 8,
+        "active": true,
+        "guestCount": 2,
+        "boatIndex": 1,
+        "decisionMade": true,
+        "accepted": true,
+        "departureDone": false,
+        "stayEndUnix": 1765543950.0,
+        "stayRemaining": 150.0,
+        "cooldownEndUnix": -1.0,
+        "cooldownRemaining": -1.0,
+        "roomCount": 3,
+        "relaxCount": 1,
+        "foodCount": 2,
+        "drinkCount": 2,
+        "ratings": [
+            0,
+            0,
+            1,
+            2,
+            4,
+            6
+        ],
+        "guests": [
+            {
+                "modelIndex": 1,
+                "vipId": "",
+                "nextNeedIn": 9.0,
+                "needs": [
+                    {
+                        "type": 0,
+                        "completed": true,
+                        "age": 4.0,
+                        "assigned": false,
+                        "stars": 5,
+                        "serviceRemaining": 0.0,
+                        "employeeId": -1
+                    },
+                    {
+                        "type": 2,
+                        "completed": false,
+                        "age": 1.5,
+                        "assigned": true,
+                        "stars": 0,
+                        "serviceRemaining": 3.0,
+                        "employeeId": 2
+                    }
+                ]
+            },
+            {
+                "modelIndex": 4,
+                "vipId": "travel_vlogger",
+                "nextNeedIn": -1.0,
+                "needs": [
+                    {
+                        "type": 1,
+                        "completed": false,
+                        "age": 5.5,
+                        "assigned": true,
+                        "stars": 0,
+                        "serviceRemaining": 8.0,
+                        "employeeId": 1
+                    }
+                ]
+            }
+        ],
+        "rewardsPending": false,
+        "pendingCoins": 0,
+        "pendingEnergy": 0,
+        "pendingResortValue": 0,
+        "rewardGuestCount": 0,
+        "ratingPenaltyApplied": false,
+        "ratingsBelowFiveAtWaveEnd": 0,
+        "totalRatingsAtWaveEnd": 0
+    },
+    "vip": {
+        "offerIds": [],
+        "invitedId": "travel_vlogger",
+        "invitedForWave": 8,
+        "postponedUntilWave": 0,
+        "wishKinds": [
+            0,
+            2,
+            1
+        ],
+        "wishStates": [
+            2,
+            1,
+            0
+        ]
+    }
+}
