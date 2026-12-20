@@ -165,6 +165,16 @@ public class SaveManager : MonoBehaviour
         yield return null;
 
         FindSystems();
+#if UNITY_EDITOR
+        // NFR-05: do not read or overwrite the player's save during the editor test.
+        if (StaffResponseCheck.Requested)
+        {
+            suppressed = true;
+            ready = true;
+            yield return StaffResponseCheck.Measure();
+            yield break;
+        }
+#endif
         var data = ReadFile();
 
         if (data != null)
