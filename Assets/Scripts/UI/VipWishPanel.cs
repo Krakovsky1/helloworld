@@ -97,6 +97,9 @@ public class VipWishPanel : MonoBehaviour
         if (waves == null)
             waves = FindAnyObjectByType<GuestWaveManager>();
 
+        if (vip != null)
+            vip.RecoverWishStaff();
+
         bool show = vip != null && vip.Wishes != null && vip.HasInvitedVip &&
                     waves != null && waves.WaveNumber == vip.InvitedForWave &&
                     (waves.WaveRunning || waves.CurrentWaveGuests.Count > 0);
@@ -141,6 +144,8 @@ public class VipWishPanel : MonoBehaviour
 
         title.text = UiText.T("vip_wishes", "VIP priania", "VIP wishes");
         VipWishList list = vip.Wishes;
+        if (list.AllDone)
+            noticeText = UiText.T("vip_wish_all_done", "Priania sú hotové. Násobiteľ VIP ide do výplaty vlny.", "Wishes are done. The VIP multiplier goes into the wave payout.");
         if (notice != null)
         {
             notice.text = noticeText;
@@ -153,11 +158,19 @@ public class VipWishPanel : MonoBehaviour
             bool open = i == first;
             labels[i].text = (i + 1) + ". " + list.Label(i, UiText.IsEnglish);
             labels[i].color = done ? GoodColor : ValueColor;
-            states[i].text = StateLabel(list.States[i]);
-            states[i].color = done ? GoodColor : list.States[i] == VipWishState.InProgress ? TitleColor : SubColor;
-            buttons[i].gameObject.SetActive(!done);
+            bool working = list.States[i] == VipWishState.InProgress;
+            var worker = vip.WishWorker(i);
+            if (working && worker != null)
+            {
+                int seconds = Mathf.Max(1, Mathf.CeilToInt(vip.WishSecondsLeft(i)));
+                states[i].text = worker.name + "  " + seconds + " s";
+            }
+            else
+                states[i].text = StateLabel(list.States[i]);
+            states[i].color = done ? GoodColor : working ? TitleColor : SubColor;
+            buttons[i].gameObject.SetActive(!done && !working);
             buttons[i].interactable = open;
-            if (open && !done)
+            if (open && !done && !working)
                 PrimaryButton.Ensure(buttons[i]);
             else
                 PrimaryButton.Clear(buttons[i]);
@@ -175,17 +188,35 @@ public class VipWishPanel : MonoBehaviour
         if (vip == null || vip.Wishes == null)
             return;
 
-        VipWishResult result = vip.Wishes.TryComplete(index);
-        if (result == VipWishResult.WishLocked)
+        VipWishList list = vip.Wishes;
+        if (index != list.FirstOpen)
+        {
             noticeText = UiText.T("vip_wish_previous", "Najprv splň predošlé prianie.", "Fulfill the previous wish first.");
-        else if (result == VipWishResult.Finished && vip.Wishes.AllDone)
-            noticeText = UiText.T("vip_wish_all_done", "Všetky priania sú splnené.", "All wishes are done.");
-        else
-            noticeText = "";
+            Refresh();
+            return;
+        }
 
-        if (result == VipWishResult.Started || result == VipWishResult.Finished)
-            SaveManager.RequestSave();
+        if (list.States[index] != VipWishState.Missing)
+            return;
 
+        int captured = index;
+        StaffPicker.OpenForWish(VipWishList.Service(list.Kinds[index]), employee => OnWishStaffChosen(captured, employee));
+    }
+
+    void OnWishStaffChosen(int index, StaffRoster.Employee employee)
+    {
+        if (vip == null || employee == null)
+            return;
+
+        if (!vip.BeginWish(index, employee))
+        {
+            noticeText = UiText.T("vip_wish_no_staff", "Zamestnanca sa nepodarilo priradiť.", "The employee could not be assigned.");
+            Refresh();
+            return;
+        }
+
+        noticeText = UiText.T("vip_wish_working", "{0} plní prianie.", "{0} is fulfilling the wish.", employee.name);
+        SaveManager.RequestSave();
         Refresh();
     }
 

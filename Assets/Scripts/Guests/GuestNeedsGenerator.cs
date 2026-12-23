@@ -143,6 +143,11 @@ public class GuestNeedsGenerator : MonoBehaviour
         if (roster == null)
             return true;   // bez personálu po budovách sa neobmedzuje (pôvodné správanie)
 
+        if (type == GuestNeedType.Relax)
+            return LiveRules.RelaxAvailable(
+                roster.IsBuildingAvailable("Pool"),
+                roster.IsBuildingAvailable("Wellness"));
+
         foreach (string building in StaffRoster.BuildingsFor(type))
             if (roster.IsBuildingAvailable(building))
                 return true;

@@ -7,10 +7,10 @@ using UnityEngine;
 // čakanie ju zníži a čakanie na službe, ktorá je úzke miesto, ju zníži výrazne.
 public static class GuestSatisfaction
 {
-    public const float NoNeeds = 1f;
-    public const float CompletedNeed = 1f;
-    public const float WaitingNeed = 0.6f;
-    public const float BottleneckNeed = 0.15f;
+    public const float NoNeeds = LiveRules.SatisfactionFull;
+    public const float CompletedNeed = LiveRules.SatisfactionFull;
+    public const float WaitingNeed = LiveRules.SatisfactionWaiting;
+    public const float BottleneckNeed = LiveRules.SatisfactionBottleneck;
 
     public static float ForGuest(GuestNeeds needs, Func<GuestNeedType, bool> isBottleneck)
     {
@@ -22,12 +22,8 @@ public static class GuestSatisfaction
         foreach (GuestNeed need in needs.Needs)
         {
             count++;
-            if (need.IsCompleted)
-                sum += CompletedNeed;
-            else if (isBottleneck != null && isBottleneck(need.Type))
-                sum += BottleneckNeed;
-            else
-                sum += WaitingNeed;
+            bool struggling = isBottleneck != null && isBottleneck(need.Type);
+            sum += LiveRules.NeedSatisfaction(need.IsCompleted, struggling, NeedIsAssigned(need));
         }
 
         return count == 0 ? NoNeeds : sum / count;
@@ -52,6 +48,27 @@ public static class GuestSatisfaction
 
         return count == 0 ? NoNeeds : sum / count;
     }
+
+    // Rovnaký stav ako varovanie pri budove. Bublina aj 15 % idú z neho.
+    public static bool ServiceIsStruggling(BottleneckService service)
+    {
+        BottleneckMonitor monitor = BottleneckMonitor.Instance;
+        return monitor != null && monitor.GetState(service) == BottleneckState.Bottleneck;
+    }
+
+    static bool NeedIsAssigned(GuestNeed need)
+    {
+        if (cacheFrame != Time.frameCount)
+        {
+            cacheFrame = Time.frameCount;
+            cachedServices = UnityEngine.Object.FindAnyObjectByType<GuestServiceManager>();
+        }
+
+        return cachedServices != null && cachedServices.IsNeedAssigned(need);
+    }
+
+    static int cacheFrame = -1;
+    static GuestServiceManager cachedServices;
 
     public static bool TryMap(GuestNeedType type, out BottleneckService service)
     {

@@ -44,6 +44,9 @@
 ExportedObj/
 .consulo/
 *.csproj
+!LiveRulesTests/*.csproj
+LiveRulesTests/bin/
+LiveRulesTests/obj/
 *.unityproj
 *.sln
 *.slnx

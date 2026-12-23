@@ -34,6 +34,14 @@ public class VipInviteManager : MonoBehaviour
 
     public bool HasInvitedVip => InvitedVip != null;
 
+    // Každé rozrobené prianie drží jedno miesto konkrétneho zamestnanca.
+    readonly List<StaffRoster.Employee>[] wishHold = new List<StaffRoster.Employee>[VipWishList.Count];
+    readonly float[] wishLeft = new float[VipWishList.Count];
+    bool wishHoldReady;
+
+    // Kým zamestnanec prianie robí, neobsluhuje hostí. Dokončí sa samo, nedá sa len odkliknúť.
+    public const float WishWorkSeconds = 20f;
+
     // NFR-34: odloženie ponuky. Nová ponuka príde, až keď číslo ďalšej vlny dosiahne túto hodnotu.
     public int PostponedUntilWave { get; private set; }
 
@@ -170,7 +178,10 @@ public class VipInviteManager : MonoBehaviour
 
         InvitedVip = vip;
         InvitedForWave = (waves != null ? waves.WaveNumber : 0) + 1;
+        ReleaseAllWishes();
         Wishes = VipWishList.Create(vip.id);
+        wishHoldReady = true;
+        WishRewardPaid = false;
 
         Debug.Log("FR-31 | Pozvaný VIP: " + vip.displayName + " (" + vip.profession + ") za " + vip.inviteCost +
                   " mincí, príde s vlnou " + InvitedForWave + ", násobiteľ odmien x" + vip.rewardMultiplier);
@@ -263,7 +274,9 @@ public class VipInviteManager : MonoBehaviour
             var vip = InvitedVip;
             InvitedVip = null;
             InvitedForWave = 0;
+            ReleaseAllWishes();
             Wishes = null;
+            wishHoldReady = false;
             Debug.Log("FR-31 | Návšteva VIP " + vip.displayName + " sa skončila.");
             VipVisitFinished?.Invoke(vip);
         }
@@ -287,16 +300,159 @@ public class VipInviteManager : MonoBehaviour
         save.postponedUntilWave = PostponedUntilWave;
         if (save.wishKinds == null) save.wishKinds = new List<int>();
         if (save.wishStates == null) save.wishStates = new List<int>();
+        if (save.wishWorkers == null) save.wishWorkers = new List<int>();
+        if (save.wishSecondsLeft == null) save.wishSecondsLeft = new List<float>();
         save.wishKinds.Clear();
         save.wishStates.Clear();
+        save.wishWorkers.Clear();
+        save.wishSecondsLeft.Clear();
         if (Wishes != null)
         {
             for (int i = 0; i < Wishes.Kinds.Length; i++)
             {
                 save.wishKinds.Add(Wishes.Kinds[i]);
                 save.wishStates.Add((int)Wishes.States[i]);
+                save.wishWorkers.Add(Wishes.Workers[i]);
+                save.wishSecondsLeft.Add(i < wishLeft.Length ? Mathf.Max(0f, wishLeft[i]) : 0f);
             }
         }
+        save.wishRewardPaid = WishRewardPaid;
+    }
+
+    // Splniť obsadí vybraného zamestnanca celého. Bez neho prianie nezačne.
+    public bool BeginWish(int index, StaffRoster.Employee employee)
+    {
+        if (Wishes == null || employee == null)
+            return false;
+        if (index < 0 || index >= VipWishList.Count || index >= Wishes.Kinds.Length)
+            return false;
+
+        var roster = StaffRoster.Instance;
+        if (roster == null)
+            return false;
+
+        int slots = Mathf.Max(1, employee.FreeSlots);
+        var held = new List<StaffRoster.Employee>();
+        if (!roster.TryReserve(VipWishList.Service(Wishes.Kinds[index]), employee, slots, held))
+            return false;
+        if (!Wishes.TryAssign(index, employee.id))
+        {
+            roster.Release(held);
+            return false;
+        }
+
+        wishHold[index] = held;
+        wishLeft[index] = WishWorkSeconds;
+        Changed?.Invoke();
+        return true;
+    }
+
+    public float WishSecondsLeft(int index)
+    {
+        if (index < 0 || index >= wishLeft.Length)
+            return 0f;
+        return Mathf.Max(0f, wishLeft[index]);
+    }
+
+    void Update()
+    {
+        RecoverWishStaff();
+        if (Wishes != null && Wishes.AllDone && !WishRewardPaid)
+            MarkWishesEarned();
+        if (Wishes == null)
+            return;
+
+        for (int i = 0; i < wishHold.Length; i++)
+        {
+            if (wishHold[i] == null)
+                continue;
+            wishLeft[i] -= Time.deltaTime;
+            if (wishLeft[i] <= 0f)
+                FinishWish(i);
+        }
+    }
+
+    public StaffRoster.Employee WishWorker(int index)
+    {
+        if (index < 0 || index >= wishHold.Length || wishHold[index] == null || wishHold[index].Count == 0)
+            return null;
+        return wishHold[index][0];
+    }
+
+    public bool FinishWish(int index)
+    {
+        if (Wishes == null || wishHold[index] == null)
+            return false;
+        if (Wishes.TryComplete(index) != VipWishResult.Finished)
+            return false;
+        ReleaseWish(index);
+        MarkWishesEarned();
+        SaveManager.RequestSave();
+        Changed?.Invoke();
+        return true;
+    }
+
+    public bool WishRewardPaid { get; private set; }
+
+    // Hotové priania nepridávajú mince samy. Zapnú násobiteľ, ktorý výplata vlny už počíta.
+    public bool WishesEarned => WishRewardPaid;
+
+    void MarkWishesEarned()
+    {
+        if (WishRewardPaid || Wishes == null || !Wishes.AllDone)
+            return;
+
+        WishRewardPaid = true;
+        Debug.Log("FR-35 | Priania sú hotové. Násobiteľ VIP sa pripočíta k výplate vlny.");
+        Changed?.Invoke();
+    }
+
+    // Po načítaní hry znova obsadí uloženého zamestnanca. Keď už nie je voľný, prianie čaká.
+    public void RecoverWishStaff()
+    {
+        if (wishHoldReady || Wishes == null)
+            return;
+
+        var roster = StaffRoster.Instance;
+        if (roster == null || roster.Employees.Count == 0)
+            return;
+
+        for (int i = 0; i < VipWishList.Count; i++)
+        {
+            if (Wishes.States[i] != VipWishState.InProgress || wishHold[i] != null)
+                continue;
+
+            var employee = roster.FindEmployee(Wishes.Workers[i]);
+            int slots = employee != null ? Mathf.Max(1, employee.FreeSlots) : 1;
+            float left = i < wishLeft.Length && wishLeft[i] > 0.05f ? wishLeft[i] : WishWorkSeconds;
+            var held = new List<StaffRoster.Employee>();
+            if (employee != null && roster.TryReserve(VipWishList.Service(Wishes.Kinds[i]), employee, slots, held))
+            {
+                wishHold[i] = held;
+                wishLeft[i] = left;
+            }
+            else
+                Wishes.Abandon(i);
+        }
+
+        wishHoldReady = true;
+    }
+
+    public void ReleaseAllWishes()
+    {
+        for (int i = 0; i < wishHold.Length; i++)
+            ReleaseWish(i);
+    }
+
+    void ReleaseWish(int index)
+    {
+        var roster = StaffRoster.Instance;
+        if (roster != null && wishHold[index] != null)
+            roster.Release(wishHold[index]);
+        wishHold[index] = null;
+        wishLeft[index] = 0f;
+        if (Wishes != null)
+            Wishes.ClearWorker(index);
     }
 
     public void RestoreSave(VipSave save)
@@ -324,10 +480,20 @@ public class VipInviteManager : MonoBehaviour
 
         InvitedVip = !string.IsNullOrEmpty(save.invitedId) ? catalog.Find(save.invitedId) : null;
         InvitedForWave = InvitedVip != null ? save.invitedForWave : 0;
-        PostponedUntilWave = Mathf.Max(0, save.postponedUntilWave);
-        Wishes = InvitedVip != null ? VipWishList.Restore(save.wishKinds, save.wishStates) : null;
+        Wishes = InvitedVip != null ? VipWishList.Restore(save.wishKinds, save.wishStates, save.wishWorkers) : null;
         if (InvitedVip != null && Wishes == null)
             Wishes = VipWishList.Create(InvitedVip.id);
+        for (int i = 0; i < wishLeft.Length; i++)
+            wishLeft[i] = 0f;
+        if (Wishes != null && save.wishSecondsLeft != null)
+        {
+            int n = Mathf.Min(wishLeft.Length, save.wishSecondsLeft.Count);
+            for (int i = 0; i < n; i++)
+                wishLeft[i] = Mathf.Max(0f, save.wishSecondsLeft[i]);
+        }
+        wishHoldReady = Wishes == null;
+        WishRewardPaid = save.wishRewardPaid || (Wishes != null && Wishes.AllDone);
+        PostponedUntilWave = Mathf.Max(0, save.postponedUntilWave);
 
         var names = new List<string>();
         foreach (var vip in offer) names.Add(vip.displayName);

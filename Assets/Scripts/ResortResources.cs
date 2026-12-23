@@ -94,14 +94,13 @@ public class ResortResources : MonoBehaviour
     // Odpočíta mince aj energiu naraz, alebo nič. Vráti false, ak nie je dosť zdrojov.
     public bool TrySpend(int coinCost, int energyCost)
     {
-        coinCost = Mathf.Max(0, coinCost);
-        energyCost = Mathf.Max(0, energyCost);
-        int c = Coins, e = Energy;
-        if (c < coinCost || e < energyCost) return false;
-        if (coinCost == 0 && energyCost == 0) return true;
+        if (!LiveRules.TrySpend(Coins, Energy, coinCost, energyCost, out int nextCoins, out int nextEnergy))
+            return false;
+        if (nextCoins == Coins && nextEnergy == Energy)
+            return true;
 
-        pCoins.Set(c - coinCost);
-        pEnergy.Set(e - energyCost);
+        pCoins.Set(nextCoins);
+        pEnergy.Set(nextEnergy);
         SyncInspector();
         Changed?.Invoke();
         return true;

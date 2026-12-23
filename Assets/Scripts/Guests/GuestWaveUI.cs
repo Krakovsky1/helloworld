@@ -483,7 +483,7 @@ public class GuestWaveUI : MonoBehaviour
             (rewardManager != null && rewardManager.RatingPenaltyApplied
                 ? "<color=#FF6B6B><b>" + GameText.Get("reward_penalty") + "</b></color>"
                 : "<color=#7CFF9B><b>" + GameText.Get("no_reward_penalty") + "</b></color>") +
-            (rewardManager != null && rewardManager.HasVipGuest
+            (rewardManager != null && rewardManager.HasVipGuest && rewardManager.VipWishesEarned
                 ? "\n<color=#55D995><b>" + GameText.Get("vip_bonus_applied", rewardManager.VipRewardMultiplier.ToString("0.##")) + "</b></color>"
                 : ""));
     }

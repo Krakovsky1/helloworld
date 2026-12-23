@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.UI;
@@ -30,6 +31,9 @@ public class StaffPicker : MonoBehaviour
 
     GuestServiceManager services;
     GuestServiceManager.ServiceRequest request;
+    bool wishMode;
+    GuestNeedType wishType;
+    Action<StaffRoster.Employee> wishChosen;
     bool built;
     float openAnim;
 
@@ -56,8 +60,24 @@ public class StaffPicker : MonoBehaviour
         instance.Show(services, request);
     }
 
+    /// <summary>Otvorí výber jedného zamestnanca, ktorý bude plniť VIP prianie.</summary>
+    public static void OpenForWish(GuestNeedType type, Action<StaffRoster.Employee> onChosen)
+    {
+        if (onChosen == null)
+            return;
+        if (instance == null)
+        {
+            var go = new GameObject("StaffPicker");
+            DontDestroyOnLoad(go);
+            instance = go.AddComponent<StaffPicker>();
+        }
+        instance.ShowWish(type, onChosen);
+    }
+
     void Show(GuestServiceManager manager, GuestServiceManager.ServiceRequest req)
     {
+        wishMode = false;
+        wishChosen = null;
         Build();
         services = manager;
         request = req;
@@ -81,12 +101,39 @@ public class StaffPicker : MonoBehaviour
         Refresh();
     }
 
+    void ShowWish(GuestNeedType type, Action<StaffRoster.Employee> onChosen)
+    {
+        Build();
+        if (services != null)
+            services.OnRequestsChanged -= OnRequestsChanged;
+        services = null;
+        request = null;
+        wishMode = true;
+        wishType = type;
+        wishChosen = onChosen;
+
+        var roster = StaffRoster.Instance;
+        if (roster != null)
+        {
+            roster.Changed -= Refresh;
+            roster.Changed += Refresh;
+        }
+
+        root.SetActive(true);
+        openAnim = 1f;
+        panel.localScale = Vector3.one * 0.85f;
+        message.gameObject.SetActive(false);
+        Refresh();
+    }
+
     public void Close()
     {
         var roster = StaffRoster.Instance;
         if (roster != null) roster.Changed -= Refresh;
         if (services != null) services.OnRequestsChanged -= OnRequestsChanged;
         request = null;
+        wishMode = false;
+        wishChosen = null;
         if (root != null) root.SetActive(false);
     }
 
@@ -113,17 +160,24 @@ public class StaffPicker : MonoBehaviour
 
     void Refresh()
     {
-        if (!IsOpen || request == null) return;
+        if (!IsOpen) return;
+        if (!wishMode && request == null) return;
         var roster = StaffRoster.Instance;
 
-        string service = ServiceName(request.Type);
-        bool vip = request.StaffRequired > 1;
-        title.text = StaffText.T("staff_pick_title", "Kto obslúži hosťa?", "Who will serve the guest?");
-        subtitle.text = vip
+        GuestNeedType type = wishMode ? wishType : request.Type;
+        int required = wishMode ? 1 : request.StaffRequired;
+        string service = ServiceName(type);
+        bool vip = required > 1;
+        title.text = wishMode
+            ? StaffText.T("staff_pick_wish", "Kto splní prianie?", "Who will fulfill the wish?")
+            : StaffText.T("staff_pick_title", "Kto obslúži hosťa?", "Who will serve the guest?");
+        subtitle.text = wishMode
+            ? StaffText.T("staff_pick_wish_sub", "{0}  •  vybraný zamestnanec je celý obsadený 20 sekúnd", "{0}  •  the chosen employee stays fully busy for 20 seconds", service)
+            : vip
             ? StaffText.T("staff_pick_sub_vip", "{0}  •  VIP hosť potrebuje 2 miesta na obsluhu", "{0}  •  a VIP guest needs 2 service slots", service)
             : StaffText.T("staff_pick_sub", "{0}  •  lepší zamestnanec = lepšie hodnotenie hosťa", "{0}  •  a better employee = a better guest rating", service);
 
-        var employees = roster != null ? roster.EmployeesFor(request.Type) : new List<StaffRoster.Employee>();
+        var employees = roster != null ? roster.EmployeesFor(type) : new List<StaffRoster.Employee>();
         employees.Sort((a, b) =>
         {
             bool fa = a.FreeSlots > 0, fb = b.FreeSlots > 0;
@@ -132,9 +186,9 @@ public class StaffPicker : MonoBehaviour
             return a.id.CompareTo(b.id);
         });
 
-        int groupFree = roster != null ? roster.FreeSlotsFor(request.Type) : 0;
-        bool enoughInGroup = groupFree >= request.StaffRequired;
-        bool showBuilding = StaffRoster.BuildingsFor(request.Type).Length > 1;
+        int groupFree = roster != null ? roster.FreeSlotsFor(type) : 0;
+        bool enoughInGroup = groupFree >= required;
+        bool showBuilding = StaffRoster.BuildingsFor(type).Length > 1;
 
         int count = Mathf.Min(employees.Count, MaxRows);
         SetRowCount(count);
@@ -192,16 +246,25 @@ public class StaffPicker : MonoBehaviour
 
     void OnChoose(Row row)
     {
-        if (services == null || request == null || row.employee == null) return;
+        StaffRoster.Employee picked = row.employee;
+        if (wishMode)
+        {
+            Action<StaffRoster.Employee> callback = wishChosen;
+            Close();
+            if (picked != null && callback != null)
+                callback(picked);
+            return;
+        }
 
-        var chosen = row.employee;
+        if (services == null || request == null || picked == null) return;
+
         // Reserving the employee notifies the roster synchronously. Avoid
         // rebuilding the picker just before it closes on success.
         var roster = StaffRoster.Instance;
         if (roster != null) roster.Changed -= Refresh;
-        if (services.AssignRequest(request, chosen))
+        if (services.AssignRequest(request, picked))
         {
-            Debug.Log("FR-15: požiadavku obsluhuje " + chosen.name + " (" + chosen.stars + "★).");
+            Debug.Log("FR-15: požiadavku obsluhuje " + picked.name + " (" + picked.stars + "★).");
             Close();
         }
         else

@@ -62,6 +62,8 @@ public class WaveRewardManager : MonoBehaviour
     private bool ratingPenaltyApplied;
     private int ratingsBelowFiveAtWaveEnd;
     private int totalRatingsAtWaveEnd;
+    // FR-10: percento spokojnosti v okamihu odchodu hostí je podiel mincí z vlny.
+    private float satisfactionPay = 1f;
 
     // Event sa vyvolá a po pripravení vetkých odmien.
     public event Action RewardsBecameReady;
@@ -98,7 +100,9 @@ public class WaveRewardManager : MonoBehaviour
     private int BaseResortValueWithoutVipBonus => guestCount * resortValuePerGuest;
 
     // VIP násobiteľ sa uplatní pred všeobecnou penalizáciou hodnotení.
-    public int TotalCoins => hasRestoredRewardTotals ? restoredTotalCoins : ApplyRatingPenalty(BaseTotalCoins);
+    public float SatisfactionPay => satisfactionPay;
+
+    public int TotalCoins => hasRestoredRewardTotals ? restoredTotalCoins : ScaleCoins(ApplyRatingPenalty(BaseTotalCoins));
     public int TotalEnergy => hasRestoredRewardTotals ? restoredTotalEnergy : ApplyRatingPenalty(BaseTotalEnergy);
     public int TotalResortValue => hasRestoredRewardTotals ? restoredTotalResortValue : ApplyRatingPenalty(BaseTotalResortValue);
 
@@ -106,11 +110,12 @@ public class WaveRewardManager : MonoBehaviour
     // Sú už po prípadnej rating penalizácii, takže sa rovnajú rozdielu
     // medzi konečnou odmenou s VIP a odmenou bez VIP.
     public bool HasVipGuest => vipGuestCount > 0;
+    public bool VipWishesEarned { get; private set; } = true;
     public float VipRewardMultiplier => vipGuestCount > 0
         ? vipGuestMultiplierSum / vipGuestCount
         : 1f;
     public int VipBonusCoins => hasRestoredRewardTotals ? 0 :
-        TotalCoins - ApplyRatingPenalty(BaseCoinsWithoutVipBonus);
+        ScaleCoins(ApplyRatingPenalty(BaseTotalCoins)) - ScaleCoins(ApplyRatingPenalty(BaseCoinsWithoutVipBonus));
     public int VipBonusEnergy => hasRestoredRewardTotals ? 0 :
         TotalEnergy - ApplyRatingPenalty(BaseEnergyWithoutVipBonus);
     public int VipBonusResortValue => hasRestoredRewardTotals ? 0 :
@@ -375,6 +380,9 @@ public class WaveRewardManager : MonoBehaviour
 
     private void OnGuestStayFinished(IReadOnlyList<GameObject> guests)
     {
+        satisfactionPay = guests != null && guests.Count > 0
+            ? Mathf.Clamp01(GuestSatisfaction.Average(guests, IsServiceStruggling))
+            : 1f;
         UnsubscribeFromGuests();
 
         Debug.Log(
@@ -388,6 +396,7 @@ public class WaveRewardManager : MonoBehaviour
         if (!waveAccepted || rewardsReady)
             return;
 
+        GateVipMultiplierOnWishes();
         EvaluateRatingPenalty();
         rewardsReady = true;
 
@@ -397,6 +406,7 @@ public class WaveRewardManager : MonoBehaviour
             "/" + totalRatingsAtWaveEnd +
             " (" + RatingsBelowFivePercentage.ToString("F1") + "%)" +
             "\nPenalty applied: " + ratingPenaltyApplied +
+            "\nSatisfaction pay: " + Mathf.RoundToInt(satisfactionPay * 100f) + "%" +
             "\nCoins: " + TotalCoins + " (VIP bonus: +" + VipBonusCoins + ")" +
             "\nEnergy: " + TotalEnergy + " (VIP bonus: +" + VipBonusEnergy + ")" +
             "\nResort value: " + TotalResortValue + " (VIP bonus: +" + VipBonusResortValue + ")"
@@ -408,7 +418,7 @@ public class WaveRewardManager : MonoBehaviour
 
     public void ClaimRewards()
     {
-        if (!rewardsReady || rewardsClaimed)
+        if (!LiveRules.CanClaim(rewardsReady, rewardsClaimed))
         {
             Debug.LogWarning(
                 "WaveRewardManager: Odmeny nie sú dostupné " +
@@ -475,6 +485,38 @@ public class WaveRewardManager : MonoBehaviour
         ratingPenaltyApplied = false;
         ratingsBelowFiveAtWaveEnd = 0;
         totalRatingsAtWaveEnd = 0;
+        satisfactionPay = 1f;
+        VipWishesEarned = true;
+    }
+
+    // Násobiteľ VIP z karty použije výplata vlny len keď sú priania hotové.
+    void GateVipMultiplierOnWishes()
+    {
+        VipWishesEarned = true;
+        if (vipGuestCount <= 0)
+            return;
+
+        VipInviteManager vip = VipInviteManager.Instance;
+        VipWishesEarned = vip != null && vip.WishesEarned;
+        if (VipWishesEarned)
+            return;
+
+        vipRoomMultiplierSum = vipRoomCount;
+        vipRelaxMultiplierSum = vipRelaxCount;
+        vipFoodMultiplierSum = vipFoodCount;
+        vipDrinkMultiplierSum = vipDrinkCount;
+        vipGuestMultiplierSum = vipGuestCount;
+    }
+
+    static bool IsServiceStruggling(GuestNeedType type)
+    {
+        return GuestSatisfaction.TryMap(type, out BottleneckService service)
+            && GuestSatisfaction.ServiceIsStruggling(service);
+    }
+
+    int ScaleCoins(int amount)
+    {
+        return LiveRules.ScaleCoins(amount, satisfactionPay);
     }
 
     private void EvaluateRatingPenalty()
@@ -492,18 +534,14 @@ public class WaveRewardManager : MonoBehaviour
         totalRatingsAtWaveEnd = guestServiceManager.TotalRatings;
 
         // Presne 50 % nestačí. Penalizácia platí iba pri viac ako 50 %.
-        ratingPenaltyApplied =
-            totalRatingsAtWaveEnd > 0 &&
-            ratingsBelowFiveAtWaveEnd * 2 > totalRatingsAtWaveEnd;
+        ratingPenaltyApplied = LiveRules.RatingPenaltyApplies(
+            ratingsBelowFiveAtWaveEnd,
+            totalRatingsAtWaveEnd);
     }
 
     private int ApplyRatingPenalty(int baseReward)
     {
-        if (!ratingPenaltyApplied)
-            return baseReward;
-
-        float multiplier = 1f - ratingPenaltyPercent / 100f;
-        return Mathf.FloorToInt(baseReward * multiplier);
+        return LiveRules.ApplyPercentCut(baseReward, ratingPenaltyApplied, ratingPenaltyPercent);
     }
 
     private void UnsubscribeFromGuests()

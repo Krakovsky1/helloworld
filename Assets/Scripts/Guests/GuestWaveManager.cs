@@ -337,8 +337,10 @@ public partial class GuestWaveManager : MonoBehaviour
             }
 
             float t = 0f;
+            // NFR-23: ani vlna 30 hostí nevznikne v jednom snímku.
+            float gap = LiveRules.SpawnGap(guestSpawnInterval);
 
-            while (t < guestSpawnInterval)
+            while (t < gap)
             {
                 t += Time.deltaTime;
                 Bob(bob);
