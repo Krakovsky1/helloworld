@@ -164,7 +164,14 @@ public class StaffPicker : MonoBehaviour
             row.choose.interactable = can;
             row.chooseImage.sprite = can ? StaffUiSprites.Green : StaffUiSprites.Gray;
             row.chooseText.color = can ? Color.white : new Color(0.85f, 0.85f, 0.85f, 1f);
+            if (can)
+                PrimaryButton.Ensure(row.choose);
+            else
+                PrimaryButton.Clear(row.choose);
         }
+
+        for (int i = count; i < rows.Count; i++)
+            PrimaryButton.Clear(rows[i].choose);
 
         // Výška panelu podľa počtu riadkov
         float listHeight = Mathf.Max(1, count) * (RowHeight + 8f);

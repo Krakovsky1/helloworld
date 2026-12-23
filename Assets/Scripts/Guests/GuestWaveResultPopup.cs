@@ -315,6 +315,7 @@ public class GuestWaveResultPopup : MonoBehaviour
         StaffUi.FitText(claimText, 14, 12f, 8f);
         GameTextView.Set(claimText, () => GameText.GetOr("claim", StaffText.T("result_claim", "VYZDVIHNÚŤ", "CLAIM")));
         claim.onClick.AddListener(() => onClaim?.Invoke());
+        PrimaryButton.Ensure(claim);
 
         root.SetActive(false);
     }

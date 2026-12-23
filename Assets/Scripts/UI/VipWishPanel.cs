@@ -157,6 +157,10 @@ public class VipWishPanel : MonoBehaviour
             states[i].color = done ? GoodColor : list.States[i] == VipWishState.InProgress ? TitleColor : SubColor;
             buttons[i].gameObject.SetActive(!done);
             buttons[i].interactable = open;
+            if (open && !done)
+                PrimaryButton.Ensure(buttons[i]);
+            else
+                PrimaryButton.Clear(buttons[i]);
             buttonImages[i].sprite = open ? UpgradePopup.Sprites.Green : UpgradePopup.Sprites.Gray;
             buttonLabels[i].text = !open
                 ? UiText.T("vip_wish_locked", "Zamknuté", "Locked")

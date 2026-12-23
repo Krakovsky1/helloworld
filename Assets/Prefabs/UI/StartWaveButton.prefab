@@ -13,6 +13,7 @@ GameObject:
   - component: {fileID: 6302337499425766952}
   - component: {fileID: 3179357469044966142}
   - component: {fileID: 598902906165624858}
+  - component: {fileID: 4815162342424242}
   m_Layer: 5
   m_Name: StartWaveButton
   m_TagString: Untagged
@@ -149,6 +150,18 @@ MonoBehaviour:
   onStartWaveRequested:
     m_PersistentCalls:
       m_Calls: []
+--- !u!114 &4815162342424242
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 7347332781110325274}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: c4e8a1d27b6f4e0a9c3d5f1b8e2a7046, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::PrimaryButton
 --- !u!1 &8537749235354218354
 GameObject:
   m_ObjectHideFlags: 0
