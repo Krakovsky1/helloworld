@@ -1,14 +1,6 @@
 using System;
 using UnityEngine;
 
-public enum GuestNeedType
-{
-    Room,
-    Drink,
-    Food,
-    Relax
-}
-
 [Serializable]
 public class GuestNeed
 {

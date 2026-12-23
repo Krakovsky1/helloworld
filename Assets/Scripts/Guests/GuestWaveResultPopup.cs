@@ -142,8 +142,15 @@ public class GuestWaveResultPopup : MonoBehaviour
             penalty.text = GameText.GetOr("no_reward_penalty", StaffText.T("result_no_penalty", "BEZ ZNÍŽENIA ODMENY", "NO REWARD PENALTY"));
             penalty.color = GoodColor;
         }
-        if (rewards.HasVipGuest)
+        if (rewards.HasVipGuest && rewards.VipWishesEarned)
             penalty.text += "   •   " + StaffText.T("result_vip", "VIP x{0}", "VIP x{0}", rewards.VipRewardMultiplier.ToString("0.##"));
+        else if (rewards.HasVipGuest)
+            penalty.text += "\n" + StaffText.T("result_vip_locked", "VIP násobiteľ čaká na splnené priania", "The VIP multiplier waits until the wishes are done");
+        penalty.text += "\n" + StaffText.T(
+            "result_satisfaction_pay",
+            "Spokojnosť {0} % je výplata v minciach",
+            "Satisfaction {0}% is the coin payout",
+            Mathf.RoundToInt(rewards.SatisfactionPay * 100f));
 
         // NFR-10: prečo taký výsledok
         why.text = WaveReport.ExplainResult(rewards);
@@ -315,6 +322,7 @@ public class GuestWaveResultPopup : MonoBehaviour
         StaffUi.FitText(claimText, 14, 12f, 8f);
         GameTextView.Set(claimText, () => GameText.GetOr("claim", StaffText.T("result_claim", "VYZDVIHNÚŤ", "CLAIM")));
         claim.onClick.AddListener(() => onClaim?.Invoke());
+        PrimaryButton.Ensure(claim);
 
         root.SetActive(false);
     }

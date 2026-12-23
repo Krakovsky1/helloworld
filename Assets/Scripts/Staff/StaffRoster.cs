@@ -28,7 +28,7 @@ public class StaffRoster : MonoBehaviour
         public string building;      // label budovy: Hotel, Restaurant, Bar, Pool, Wellness
         public int usedSlots;        // koľkých hostí práve obsluhuje
 
-        public int Capacity => CapacityByStars[Mathf.Clamp(stars, 1, MaxStars)];
+        public int Capacity => LiveRules.StaffCapacity(stars);
         public int FreeSlots => Mathf.Max(0, Capacity - usedSlots);
         public bool IsBusy => usedSlots > 0;
     }
@@ -70,6 +70,14 @@ public class StaffRoster : MonoBehaviour
     BuildingUpgradeManager upgrades;
 
     public IReadOnlyList<Employee> Employees => employees;
+
+    public Employee FindEmployee(int id)
+    {
+        foreach (var employee in employees)
+            if (employee.id == id)
+                return employee;
+        return null;
+    }
 
     // Spätná kompatibilita (StaffManager už počty nevedie, ale niektoré skripty ho hľadajú).
     public StaffManager Staff => FindAnyObjectByType<StaffManager>();

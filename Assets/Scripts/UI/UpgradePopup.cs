@@ -177,6 +177,10 @@ public class UpgradePopup : MonoBehaviour
         energyRow.root.SetActive(offer);
         timeRow.root.SetActive(offer);
         upgradeButton.gameObject.SetActive(offer);
+        if (offer)
+            PrimaryButton.Ensure(upgradeButton);
+        else
+            PrimaryButton.Clear(upgradeButton);
         maxGroup.SetActive(isMax);
         buildGroup.SetActive(isBuilding);
 
@@ -626,6 +630,7 @@ public class UpgradePopup : MonoBehaviour
             new Color(0.03f, 0.36f, 0.08f, 1f), out upgradeImage, out upgradeText);
         upgradeText.color = Color.white;
         upgradeButton.onClick.AddListener(OnUpgradeClicked);
+        PrimaryButton.Ensure(upgradeButton);
 
         closeButton = CreateButton(panel, "CloseButton", "close", Sprites.WoodButton, new Vector2(145f, ButtonY),
             new Color(0.1f, 0.06f, 0.03f, 1f), out _, out _);

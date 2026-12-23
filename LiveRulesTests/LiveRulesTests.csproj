@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>disable</Nullable>
+    <IsPackable>false</IsPackable>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.12.0" />
+    <PackageReference Include="xunit" Version="2.9.2" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="2.8.2" />
+    <PackageReference Include="coverlet.msbuild" Version="6.0.2">
+      <PrivateAssets>all</PrivateAssets>
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+    </PackageReference>
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Include="..\Assets\Scripts\Rules\LiveRules.cs" />
+    <Compile Include="..\Assets\Scripts\Guests\GuestNeedType.cs" />
+    <Compile Include="..\Assets\Scripts\VIP\VipWishes.cs" />
+    <Compile Include="..\Assets\Scripts\Save\SaveData.cs" />
+    <Compile Include="LiveGameTests.cs" />
+    <Compile Include="UnityStub.cs" />
+  </ItemGroup>
+</Project>

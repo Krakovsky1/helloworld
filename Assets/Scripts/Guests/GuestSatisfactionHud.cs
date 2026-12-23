@@ -171,11 +171,8 @@ public class GuestSatisfactionHud : MonoBehaviour
 
     static bool IsBottleneck(GuestNeedType type)
     {
-        if (BottleneckMonitor.Instance == null)
-            return false;
-        if (!GuestSatisfaction.TryMap(type, out BottleneckService service))
-            return false;
-        return BottleneckMonitor.Instance.GetState(service) == BottleneckState.Bottleneck;
+        return GuestSatisfaction.TryMap(type, out BottleneckService service)
+            && GuestSatisfaction.ServiceIsStruggling(service);
     }
 
     void Build()

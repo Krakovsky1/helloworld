@@ -164,16 +164,12 @@ public class GuestFeedback : MonoBehaviour
     bool TryNextProblem(out BottleneckService problem)
     {
         problem = default;
-        BottleneckMonitor monitor = BottleneckMonitor.Instance;
-        if (monitor == null)
-            return false;
-
         BottleneckService[] all = BottleneckServiceInfo.All;
         for (int step = 0; step < all.Length; step++)
         {
             int index = (nextService + step) % all.Length;
             BottleneckService service = all[index];
-            if (monitor.GetState(service) != BottleneckState.Bottleneck)
+            if (!GuestSatisfaction.ServiceIsStruggling(service))
                 continue;
 
             nextService = (index + 1) % all.Length;

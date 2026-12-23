@@ -217,6 +217,7 @@ public class GuestServiceUI : MonoBehaviour
         if (request.IsAssigned)
         {
             assignButton.interactable = false;
+            PrimaryButton.Clear(assignButton);
             if (buttonText != null)
                 GameTextBinding.Set(buttonText, "serving");
         }
@@ -224,6 +225,10 @@ public class GuestServiceUI : MonoBehaviour
         {
             // FR-14 / FR-15: obslúži zamestnanec budovy, ktorého hráč vyberie (StaffPicker).
             assignButton.interactable = serviceManager.CanAssign(request);
+            if (assignButton.interactable)
+                PrimaryButton.Ensure(assignButton);
+            else
+                PrimaryButton.Clear(assignButton);
             if (buttonText != null)
                 GameTextBinding.Set(buttonText, "assign");
 

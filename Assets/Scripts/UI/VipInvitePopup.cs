@@ -311,6 +311,11 @@ public class VipInvitePopup : MonoBehaviour
             card.buttonText.color = canInvite ? Color.white : new Color(0.85f, 0.85f, 0.85f, 1f);
             card.buttonShadow.effectColor = canInvite ? new Color(0.03f, 0.36f, 0.08f, 1f) : new Color(0.18f, 0.18f, 0.18f, 1f);
         }
+
+        if (!isInvited && canInvite)
+            PrimaryButton.Ensure(card.button);
+        else
+            PrimaryButton.Clear(card.button);
     }
 
     // Karty vycentrované vedľa seba (ak by ich bolo menej ako 3).

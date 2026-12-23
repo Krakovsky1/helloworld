@@ -156,6 +156,8 @@ public class GuestServiceManager : MonoBehaviour
 
         if (staffManager != null)
             staffManager.OnStaffChanged += HandleStaffChanged;
+
+        OnRequestsChanged += ReportServiceQueues;
     }
 
     // FR-14: personál po budovách (StaffRoster vzniká pri štarte scény).
@@ -182,6 +184,7 @@ public class GuestServiceManager : MonoBehaviour
     {
         _ = Roster;   // prihlásenie na zmeny personálu
         HookWaves();
+        ReportServiceQueues();
     }
 
     // ------------------------------------------------------------------
@@ -286,6 +289,76 @@ public class GuestServiceManager : MonoBehaviour
             PromotePendingRequests();
             OnRequestsChanged?.Invoke();
         }
+
+        ReportServiceQueues();
+    }
+
+    // Koľko požiadaviek tohto typu ešte čaká na obsluhu (nie sú priradené zamestnancovi).
+    public int WaitingCount(GuestNeedType type)
+    {
+        int count = 0;
+        foreach (ServiceRequest request in activeRequests)
+        {
+            if (request != null && !request.IsAssigned && request.Type == type)
+                count++;
+        }
+
+        foreach (ServiceRequest request in pendingRequests)
+        {
+            if (request != null && !request.IsAssigned && request.Type == type)
+                count++;
+        }
+
+        return count;
+    }
+
+    public bool IsNeedAssigned(GuestNeed need)
+    {
+        if (need == null)
+            return false;
+
+        foreach (ServiceRequest request in activeRequests)
+        {
+            if (request != null && request.Need == need && request.IsAssigned)
+                return true;
+        }
+
+        return false;
+    }
+
+    // FR-09 / FR-10: rad pri službe ide do varovania. Bez tohto hlásenia sa bublina ani 15 % nikdy nezapnú.
+    void ReportServiceQueues()
+    {
+        BottleneckMonitor monitor = BottleneckMonitor.Instance;
+        if (monitor == null)
+            return;
+
+        monitor.ReportQueue(BottleneckService.Rooms, WaitingCount(GuestNeedType.Room));
+        monitor.ReportQueue(BottleneckService.Drinks, WaitingCount(GuestNeedType.Drink));
+        monitor.ReportQueue(BottleneckService.Food, WaitingCount(GuestNeedType.Food));
+        monitor.ReportQueue(BottleneckService.Relax, WaitingCount(GuestNeedType.Relax));
+        monitor.ReportQueue(BottleneckService.OceanView, 0);
+        ReportSeats(monitor, BottleneckService.Rooms, GuestNeedType.Room);
+        ReportSeats(monitor, BottleneckService.Drinks, GuestNeedType.Drink);
+        ReportSeats(monitor, BottleneckService.Food, GuestNeedType.Food);
+        ReportSeats(monitor, BottleneckService.Relax, GuestNeedType.Relax);
+    }
+
+    static void ReportSeats(BottleneckMonitor monitor, BottleneckService service, GuestNeedType type)
+    {
+        StaffRoster roster = StaffRoster.Instance;
+        if (roster == null)
+            return;
+
+        int capacity = 0;
+        int free = 0;
+        foreach (string label in StaffRoster.BuildingsFor(type))
+        {
+            capacity += roster.CapacityInBuilding(label);
+            free += roster.FreeSlotsInBuilding(label);
+        }
+
+        monitor.ReportSeats(service, Mathf.Max(0, capacity - free), capacity);
     }
 
     // Voľné miesta na obsluhu (všetky budovy) - pre zobrazenie ďalších požiadaviek.
@@ -344,6 +417,7 @@ public class GuestServiceManager : MonoBehaviour
     private void HandleStaffChanged()
     {
         PromotePendingRequests();
+        ReportServiceQueues();
     }
 
     public void RegisterGuest(GuestNeeds guest)
@@ -540,7 +614,7 @@ public class GuestServiceManager : MonoBehaviour
         // takže obsluha do 5 sekúnd je 5/5. Najatie aj drahokamy hodnotenie nenastavujú.
         // Hodnotenie hosťa: rýchlosť reakcie + lepší zamestnanec (2★ +1, 3★ +2), najviac 5.
         int bonus = StaffRoster.RatingBonus(request.Servers);
-        request.Stars = Mathf.Clamp(CalculateStars(responseTime) + bonus, 1, 5);
+        request.Stars = LiveRules.StarsWithStaff(responseTime, 1 + bonus);
         request.IsAssigned = true;
         ratingCounts[request.Stars]++;
 
@@ -694,18 +768,6 @@ public class GuestServiceManager : MonoBehaviour
         // Uvolnilo sa miesto: zobrazime dalsiu cakajucu poziadavku.
         PromotePendingRequests();
         OnRequestsChanged?.Invoke();
-    }
-
-    // NFR-33: hviezdičky určuje len čas obsluhy a bonus zamestnanca.
-    // Mince, drahokamy ani urýchlenie stavby hodnotenie nenastavujú.
-    private int CalculateStars(float responseTime)
-    {
-        if (responseTime <= 5f) return 5;
-        if (responseTime <= 10f) return 4;
-        if (responseTime <= 15f) return 3;
-        if (responseTime <= 20f) return 2;
-
-        return 1;
     }
 
     private void OnDestroy()

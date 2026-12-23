@@ -62,6 +62,8 @@ public class SaveData
         if (data.vip.offerIds == null) data.vip.offerIds = new List<string>();
         if (data.vip.wishKinds == null) data.vip.wishKinds = new List<int>();
         if (data.vip.wishStates == null) data.vip.wishStates = new List<int>();
+        if (data.vip.wishWorkers == null) data.vip.wishWorkers = new List<int>();
+        if (data.vip.wishSecondsLeft == null) data.vip.wishSecondsLeft = new List<float>();
 
         data.version = CurrentVersion;
     }
@@ -97,6 +99,9 @@ public class VipSave
     public int postponedUntilWave;
     public List<int> wishKinds = new List<int>();
     public List<int> wishStates = new List<int>();
+    public List<int> wishWorkers = new List<int>();
+    public List<float> wishSecondsLeft = new List<float>();
+    public bool wishRewardPaid;
 }
 
 [Serializable]

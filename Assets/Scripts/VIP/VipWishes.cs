@@ -41,11 +41,27 @@ public sealed class VipWishList
 
     public readonly int[] Kinds;
     public readonly VipWishState[] States;
+    public readonly int[] Workers;
 
     VipWishList(int[] kinds)
     {
         Kinds = kinds;
         States = new VipWishState[kinds.Length];
+        Workers = new int[kinds.Length];
+        for (int i = 0; i < Workers.Length; i++)
+            Workers[i] = -1;
+    }
+
+    // Izba a výhľad berie hotel, drink bar, jedlo reštauráciu, lehátko bazén alebo wellness.
+    public static GuestNeedType Service(int kind)
+    {
+        switch (kind)
+        {
+            case 1: return GuestNeedType.Drink;
+            case 2: return GuestNeedType.Food;
+            case 3: return GuestNeedType.Relax;
+            default: return GuestNeedType.Room;
+        }
     }
 
     public static VipWishList Create(string vipId)
@@ -71,7 +87,7 @@ public sealed class VipWishList
         return new VipWishList(kinds);
     }
 
-    public static VipWishList Restore(IList<int> kinds, IList<int> states)
+    public static VipWishList Restore(IList<int> kinds, IList<int> states, IList<int> workers = null)
     {
         if (kinds == null || kinds.Count != Count)
             return null;
@@ -83,9 +99,42 @@ public sealed class VipWishList
             if (state < 0 || state > (int)VipWishState.Done)
                 state = 0;
             list.States[i] = (VipWishState)state;
+            int worker = workers != null && i < workers.Count ? workers[i] : -1;
+            list.Workers[i] = worker >= 0 ? worker : -1;
         }
 
         return list;
+    }
+
+    // Prvé čakajúce prianie prejde na Prebieha a zapamätá si zamestnanca.
+    public bool TryAssign(int index, int employeeId)
+    {
+        int first = FirstOpen;
+        if (first < 0 || index != first || employeeId < 0)
+            return false;
+        if (States[index] != VipWishState.Missing)
+            return false;
+
+        States[index] = VipWishState.InProgress;
+        Workers[index] = employeeId;
+        return true;
+    }
+
+    public void ClearWorker(int index)
+    {
+        if (index >= 0 && index < Workers.Length)
+            Workers[index] = -1;
+    }
+
+    // Rozrobené prianie sa vráti na Čaká, keď zamestnanca už niet.
+    public void Abandon(int index)
+    {
+        if (index < 0 || index >= States.Length)
+            return;
+        if (States[index] != VipWishState.InProgress)
+            return;
+        States[index] = VipWishState.Missing;
+        Workers[index] = -1;
     }
 
     public bool AllDone
@@ -110,7 +159,7 @@ public sealed class VipWishList
         }
     }
 
-    // Prijme len prvé nedokončené prianie. Iný index stav nezmení.
+    // Dokončí len prianie, ktoré už zamestnanec robí. Samo od seba ho nespustí.
     public VipWishResult TryComplete(int index)
     {
         int first = FirstOpen;
@@ -119,19 +168,11 @@ public sealed class VipWishList
         if (index != first)
             return VipWishResult.WishLocked;
 
-        if (States[index] == VipWishState.Missing)
-        {
-            States[index] = VipWishState.InProgress;
-            return VipWishResult.Started;
-        }
+        if (States[index] != VipWishState.InProgress || Workers[index] < 0)
+            return VipWishResult.WishLocked;
 
-        if (States[index] == VipWishState.InProgress)
-        {
-            States[index] = VipWishState.Done;
-            return VipWishResult.Finished;
-        }
-
-        return VipWishResult.WishLocked;
+        States[index] = VipWishState.Done;
+        return VipWishResult.Finished;
     }
 
     public VipWishResult CompleteNext()
