@@ -4,10 +4,13 @@ using UnityEngine.UI;
 
 // FR-13 Otvorenie výberu personálu: panel personálu s kartami budov (Hotel, Reštaurácia, Bar, Bazén, Wellness).
 //        Otvorí sa klikom na ikonku zamestnanca nad budovou alebo tlačidlom PERSONÁL v HUD.
-// FR-14 Prehľad zamestnancov budovy: meno, hodnotenie 1 – 3 hviezdičky, kapacita (koľko hostí naraz)
-//        a dostupnosť (Voľný / Obsluhuje 1/2 / Plne obsadený).
-// FR-15 Najímanie: pre každú budovu sa dá najať 1 zamestnanec 1★ (50 mincí), 2 s 2★ (120) a 2 s 3★ (250).
-//        Konkrétneho zamestnanca k hosťovi priradí hráč pri požiadavke (StaffPicker).
+// FR-14 Prehľad personálu: meno, hodnotenie 1 – 3 hviezdičky, dostupnosť (Voľný / Obsluhuje 1/2 / Plne
+//        obsadený, kapacita = koľko hostí naraz) a značky budov H / R / B / P / W. Zvýraznená značka = budova,
+//        kde zamestnanec pracuje. Klik na inú značku ho tam presunie (ak práve nikoho neobsluhuje).
+//        V zozname sú všetci zamestnanci - najprv tí z otvorenej budovy, potom ostatní.
+// FR-15 Najímanie: najatý zamestnanec začne pracovať v otvorenej budove. Limit je spoločný pre rezort
+//        (za každú postavenú budovu 1 zamestnanec 1★ za 50 mincí, 2 s 2★ po 120 a 2 s 3★ po 250).
+//        Hostí obsluhujú zamestnanci budov automaticky (GuestServiceManager).
 // Celé UI sa vytvára v kóde, v scéne netreba nič nastavovať.
 public class StaffPanel : MonoBehaviour
 {
@@ -15,15 +18,28 @@ public class StaffPanel : MonoBehaviour
     const float PanelHeight = 860f;
     const float RowHeight = 60f;
     const float TabWidth = 160f;
+    const float BadgeSize = 46f;
+    const float BadgeStep = 52f;
+    const float BadgeX = 580f;      // ľavý okraj prvej značky v riadku
     static readonly Color ErrorColor = new Color(1f, 0.42f, 0.38f, 1f);
+
+    class Badge
+    {
+        public string label;
+        public Button button;
+        public Image ring;
+        public Image icon;
+    }
 
     class Row
     {
         public GameObject root;
+        public Image background;
         public Text name;
         public Image[] stars;
-        public Text capacity;
         public Text status;
+        public Badge[] badges;
+        public StaffRoster.Employee employee;
     }
 
     class Tab
@@ -53,6 +69,7 @@ public class StaffPanel : MonoBehaviour
     RectTransform panel;
     Text title;
     Text summary;
+    Text hireCaption;
     Text message;
     float messageTimer;
     RectTransform tabsRoot;
@@ -166,17 +183,25 @@ public class StaffPanel : MonoBehaviour
         title.text = StaffText.T("staff_panel_title", "Personál – {0}", "Staff – {0}", name);
 
         int count = roster.CountInBuilding(buildingLabel);
-        int maxCount = StaffRoster.StartingStaffPerBuilding;
-        for (int s = 1; s <= StaffRoster.MaxStars; s++) maxCount += StaffRoster.HireLimits[s];
-        summary.text = StaffText.T("staff_panel_summary_slots", "Zamestnanci: {0} / {1}     Voľné miesta na obsluhu: {2} / {3}",
-                                   "Employees: {0} / {1}     Free service slots: {2} / {3}",
-                                   count, maxCount, roster.FreeSlotsInBuilding(buildingLabel), roster.CapacityInBuilding(buildingLabel));
+        summary.text = StaffText.T("staff_panel_summary_move", "V budove: {0}     Voľné miesta na obsluhu: {1} / {2}     Celý personál: {3}",
+                                   "In this building: {0}     Free service slots: {1} / {2}     All staff: {3}",
+                                   count, roster.FreeSlotsInBuilding(buildingLabel), roster.CapacityInBuilding(buildingLabel),
+                                   roster.Employees.Count);
+        hireCaption.text = StaffText.T("staff_hire_caption_to", "NAJAŤ ZAMESTNANCA DO BUDOVY {0}", "HIRE AN EMPLOYEE FOR {0}",
+                                       name.ToUpperInvariant());
 
-        // Zoznam: od najlepšieho hodnotenia, potom podľa poradia najatia
-        var list = roster.InBuilding(buildingLabel);
-        list.Sort((a, b) => a.stars != b.stars ? b.stars.CompareTo(a.stars) : a.id.CompareTo(b.id));
+        // Zoznam: najprv zamestnanci otvorenej budovy, potom ostatní (podľa poradia budov),
+        // v rámci budovy od najlepšieho hodnotenia, potom podľa poradia najatia.
+        var list = new List<StaffRoster.Employee>(roster.Employees);
+        list.Sort((a, b) =>
+        {
+            int ga = a.building == buildingLabel ? -1 : System.Array.IndexOf(StaffRoster.AllBuildings, a.building);
+            int gb = b.building == buildingLabel ? -1 : System.Array.IndexOf(StaffRoster.AllBuildings, b.building);
+            if (ga != gb) return ga.CompareTo(gb);
+            return a.stars != b.stars ? b.stars.CompareTo(a.stars) : a.id.CompareTo(b.id);
+        });
         SetRowCount(list.Count);
-        for (int i = 0; i < list.Count; i++) FillRow(rows[i], list[i]);
+        for (int i = 0; i < list.Count; i++) FillRow(rows[i], list[i], available);
 
         // Najímanie
         var res = ResortResources.Instance;
@@ -190,23 +215,30 @@ public class StaffPanel : MonoBehaviour
                 ? StaffText.T("staff_hire_left", "zostáva {0}", "{0} left", left)
                 : StaffText.T("staff_hire_none", "už nie je k dispozícii", "none left");
             hb.image.sprite = can ? StaffUiSprites.Green : StaffUiSprites.Gray;
+            // NFR-07: hlavná akcia panelu personálu je najatie (ak je možné)
+            if (can) PrimaryButton.Ensure(hb.button);
+            else PrimaryButton.Clear(hb.button);
             hb.label.color = can ? Color.white : new Color(0.85f, 0.85f, 0.85f, 1f);
             bool short_ = left > 0 && res != null && res.Coins < cost;
             hb.sub.color = short_ ? ErrorColor : (can ? Color.white : new Color(0.85f, 0.85f, 0.85f, 1f));
         }
     }
 
-    void FillRow(Row row, StaffRoster.Employee e)
+    void FillRow(Row row, StaffRoster.Employee e, List<string> available)
     {
+        row.employee = e;
+        row.root.name = "Employee_" + e.id;
+        bool here = e.building == buildingLabel;
         row.name.text = e.name;
+        row.name.color = here ? StaffUiSprites.ValueColor : StaffUiSprites.SubColor;
+        row.background.color = here ? Color.white : new Color(1f, 1f, 1f, 0.55f);
         StaffUi.SetStars(row.stars, e.stars);
-        row.capacity.text = e.Capacity == 1
-            ? StaffText.T("staff_capacity_1", "1 hosť naraz", "1 guest at a time")
-            : StaffText.T("staff_capacity_n", "{0} hostia naraz", "{0} guests at a time", e.Capacity);
 
         if (!e.IsBusy)
         {
-            row.status.text = StaffText.T("staff_free", "Voľný", "Free");
+            row.status.text = e.Capacity == 1
+                ? StaffText.T("staff_free_cap1", "Voľný · 1 hosť", "Free · 1 guest")
+                : StaffText.T("staff_free_capn", "Voľný · {0} hostia", "Free · {0} guests", e.Capacity);
             row.status.color = StaffUiSprites.FreeColor;
         }
         else if (e.FreeSlots > 0)
@@ -219,6 +251,34 @@ public class StaffPanel : MonoBehaviour
             row.status.text = StaffText.T("staff_full", "Plne obsadený", "Fully busy");
             row.status.color = StaffUiSprites.BusyColor;
         }
+
+        // značky budov: zvýraznená = tu pracuje, ostatné = presun (nepostavené budovy sú skryté)
+        foreach (var b in row.badges)
+        {
+            bool built = available.Contains(b.label);
+            bool current = e.building == b.label;
+            b.button.gameObject.SetActive(built || current);
+            b.button.interactable = built && !current;
+            b.ring.enabled = current;
+            float alpha = current ? 1f : e.IsBusy ? 0.3f : 0.6f;
+            b.icon.color = new Color(1f, 1f, 1f, alpha);
+        }
+    }
+
+    void OnBadgeClicked(Row row, string label)
+    {
+        var e = row.employee;
+        if (roster == null || e == null || e.building == label) return;
+
+        if (!roster.CanMove(e, label, out string reason))
+        {
+            ShowMessage(reason, StaffUiSprites.TitleColor);
+            return;
+        }
+
+        if (roster.TryMove(e, label))
+            ShowMessage(StaffText.T("staff_moved_msg", "{0} teraz pracuje v budove {1}.", "{0} now works in {1}.",
+                                    e.name, StaffText.Building(label)), StaffUiSprites.FreeColor);
     }
 
     void RebuildTabs(List<string> available)
@@ -269,7 +329,7 @@ public class StaffPanel : MonoBehaviour
 
         var e = roster.TryHire(buildingLabel, hb.stars);
         if (e != null)
-            ShowMessage(StaffText.T("staff_hired_msg2", "{0} teraz pracuje v budove {1}.", "{0} now works in {1}.",
+            ShowMessage(StaffText.T("staff_hired_msg3", "{0} najatý – pracuje v budove {1}.", "{0} hired – works in {1}.",
                                     e.name, StaffText.Building(buildingLabel)), StaffUiSprites.FreeColor);
         else
             ShowMessage(StaffText.T("staff_hire_failed", "Zamestnanca sa nepodarilo najať.", "The employee could not be hired."), ErrorColor);
@@ -343,9 +403,10 @@ public class StaffPanel : MonoBehaviour
 
         // hlavička stĺpcov (riadok zoznamu začína na x = -420)
         Header(-300f, 200f, TextAnchor.MiddleLeft, "staff_col_employee", "ZAMESTNANEC", "EMPLOYEE");
-        Header(-106f, 170f, TextAnchor.MiddleCenter, "staff_col_rating", "HODNOTENIE", "RATING");
-        Header(65f, 170f, TextAnchor.MiddleLeft, "staff_col_capacity", "KAPACITA", "CAPACITY");
-        Header(285f, 230f, TextAnchor.MiddleLeft, "staff_col_availability", "DOSTUPNOSŤ", "AVAILABILITY");
+        Header(-128f, 160f, TextAnchor.MiddleCenter, "staff_col_rating", "HODNOTENIE", "RATING");
+        Header(40f, 200f, TextAnchor.MiddleLeft, "staff_col_availability", "DOSTUPNOSŤ", "AVAILABILITY");
+        Header(BadgeX - 420f + (BadgeStep * (StaffRoster.AllBuildings.Length - 1) + BadgeSize) * 0.5f, 270f, TextAnchor.MiddleCenter,
+               "staff_col_building", "PRACUJE V (klik = presun)", "WORKS IN (click = move)");
 
         // zoznam so scrollovaním
         var view = StaffUi.CreateUi("List", panel);
@@ -376,8 +437,7 @@ public class StaffPanel : MonoBehaviour
         scroll.scrollSensitivity = 30f;
 
         // najímanie
-        GameTextView.Set(StaffUi.CreateText("HireCaption", panel, new Vector2(0f, -598f), new Vector2(860f, 26f), 18, StaffUiSprites.TitleColor, TextAnchor.MiddleCenter),
-            () => StaffText.T("staff_hire_caption", "NAJAŤ ZAMESTNANCA", "HIRE AN EMPLOYEE"));
+        hireCaption = StaffUi.CreateText("HireCaption", panel, new Vector2(0f, -598f), new Vector2(860f, 26f), 18, StaffUiSprites.TitleColor, TextAnchor.MiddleCenter);
         for (int s = 1; s <= StaffRoster.MaxStars; s++)
         {
             var hb = new HireButton { stars = s };
@@ -442,14 +502,73 @@ public class StaffPanel : MonoBehaviour
         row.root = StaffUi.CreateUi("Row" + index, listContent);
         ((RectTransform)row.root.transform).sizeDelta = new Vector2(0f, RowHeight);
         row.root.AddComponent<LayoutElement>().preferredHeight = RowHeight;
-        var bg = row.root.AddComponent<Image>();
-        bg.sprite = StaffUiSprites.Row;
-        bg.type = Image.Type.Sliced;
+        row.background = row.root.AddComponent<Image>();
+        row.background.sprite = StaffUiSprites.Row;
+        row.background.type = Image.Type.Sliced;
 
-        row.name = StaffUi.CreateRowText(row.root.transform, "Name", 20f, 230f, 22, StaffUiSprites.ValueColor, TextAnchor.MiddleLeft);
-        row.stars = StaffUi.CreateStars(row.root.transform, 280f, 30f, 34f);
-        row.capacity = StaffUi.CreateRowText(row.root.transform, "Capacity", 400f, 170f, 18, StaffUiSprites.SubColor, TextAnchor.MiddleLeft);
-        row.status = StaffUi.CreateRowText(row.root.transform, "Status", 590f, 230f, 19, StaffUiSprites.FreeColor, TextAnchor.MiddleLeft);
+        row.name = StaffUi.CreateRowText(row.root.transform, "Name", 20f, 210f, 22, StaffUiSprites.ValueColor, TextAnchor.MiddleLeft);
+        StaffUi.FitText(row.name, 14);
+        row.stars = StaffUi.CreateStars(row.root.transform, 258f, 28f, 32f);
+        row.status = StaffUi.CreateRowText(row.root.transform, "Status", 360f, 205f, 18, StaffUiSprites.FreeColor, TextAnchor.MiddleLeft);
+        StaffUi.FitText(row.status, 12);
+
+        var labels = StaffRoster.AllBuildings;
+        row.badges = new Badge[labels.Length];
+        for (int i = 0; i < labels.Length; i++)
+        {
+            var badge = new Badge { label = labels[i] };
+            var go = StaffUi.CreateUi("Move_" + labels[i], row.root.transform);
+            var rect = (RectTransform)go.transform;
+            rect.anchorMin = rect.anchorMax = new Vector2(0f, 0.5f);
+            rect.pivot = new Vector2(0f, 0.5f);
+            rect.anchoredPosition = new Vector2(BadgeX + i * BadgeStep, 0f);
+            rect.sizeDelta = new Vector2(BadgeSize, BadgeSize);
+
+            // zelený krúžok = tu pracuje
+            badge.ring = go.AddComponent<Image>();
+            badge.ring.sprite = StaffUiSprites.Green;
+            badge.ring.type = Image.Type.Sliced;
+
+            var iconGo = StaffUi.CreateUi("Icon", go.transform);
+            var ir = (RectTransform)iconGo.transform;
+            ir.anchorMin = ir.anchorMax = new Vector2(0.5f, 0.5f);
+            ir.pivot = new Vector2(0.5f, 0.5f);
+            ir.anchoredPosition = Vector2.zero;
+            ir.sizeDelta = new Vector2(BadgeSize - 8f, BadgeSize - 8f);
+            badge.icon = iconGo.AddComponent<Image>();
+            badge.icon.sprite = BuildingIcon(labels[i]);
+            badge.icon.preserveAspect = true;
+
+            badge.button = go.AddComponent<Button>();
+            badge.button.targetGraphic = badge.icon;
+            var colors = badge.button.colors;
+            colors.highlightedColor = new Color(1f, 0.95f, 0.75f, 1f);
+            colors.pressedColor = new Color(0.8f, 0.78f, 0.72f, 1f);
+            colors.disabledColor = Color.white;   // farbu riadi FillRow (zvýraznená / priesvitná)
+            colors.fadeDuration = 0f;
+            badge.button.colors = colors;
+
+            var capturedRow = row;
+            string label = labels[i];
+            badge.button.onClick.AddListener(() => OnBadgeClicked(capturedRow, label));
+            row.badges[i] = badge;
+        }
         return row;
+    }
+
+    // Ikonky budov ako nad budovami (krémový krúžok s písmenom H / R / B / P / W).
+    static Sprite BuildingIcon(string label)
+    {
+        string file;
+        switch (label)
+        {
+            case "Restaurant": file = "building_restaurant"; break;
+            case "Bar": file = "building_bar"; break;
+            case "Pool": file = "building_pool"; break;
+            case "Wellness": file = "building_wellness"; break;
+            default: file = "building_hotel"; break;
+        }
+        var sprite = Resources.Load<Sprite>("UI/Icons/" + file);
+        return sprite != null ? sprite : StaffUiSprites.Chip;
     }
 }

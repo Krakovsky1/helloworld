@@ -4,9 +4,10 @@ using UnityEngine;
 using UnityEngine.Localization.Components;
 using UnityEngine.UI;
 
-// FR-14: Tabuľka vpravo hore (ServiceCapacityPanel z FR-07) ukazuje vyťaženosť personálu po budovách:
-//   H  HOTEL         1 / 3     <- obsadení zamestnanci / všetci zamestnanci budovy
-//   R  REŠTAURÁCIA   0 / 2
+// FR-14: Tabuľka vpravo hore (ServiceCapacityPanel z FR-07) ukazuje kapacitu obsluhy po budovách:
+//   H  HOTEL         1 / 3     <- práve obsluhovaní hostia / koľko hostí naraz zvládne personál budovy
+//   R  REŠTAURÁCIA   0 / 2        (1★ a 2★ zamestnanec = 1 hosť, 3★ = 2 hostia)
+// Presun alebo najatie zamestnanca hneď zmení maximum budovy (StaffRoster.Changed).
 //   ...
 // Pôvodné karty (Services / Drinks / Food, demo hodnoty) sa skryjú a namiesto nich sa vytvoria karty
 // pre postavené budovy (kópie pôvodnej karty, takže dizajn ostáva rovnaký). Panel sa podľa počtu kariet predĺži.
@@ -116,11 +117,8 @@ public class BuildingStaffCapacity : MonoBehaviour
 
         foreach (var c in cards)
         {
-            int total = r != null ? r.CountInBuilding(c.label) : 0;
-            int busy = 0;
-            if (r != null)
-                foreach (var e in r.InBuilding(c.label))
-                    if (e.IsBusy) busy++;
+            int total = r != null ? r.CapacityInBuilding(c.label) : 0;
+            int busy = r != null ? Mathf.Max(0, total - r.FreeSlotsInBuilding(c.label)) : 0;
 
             string name = StaffText.Building(c.label).ToUpperInvariant();
             string text = busy + " / " + total;
@@ -171,7 +169,7 @@ public class BuildingStaffCapacity : MonoBehaviour
             foreach (var img in go.GetComponentsInChildren<Image>(true))
                 if (img.name == "ProgressFill") card.fill = img.rectTransform;
 
-            if (card.initial != null) card.initial.text = Initial(buildings[i]);
+            if (card.initial != null) card.initial.text = StaffRoster.Initial(buildings[i]);
             cards.Add(card);
         }
 
@@ -185,17 +183,5 @@ public class BuildingStaffCapacity : MonoBehaviour
             height = -(lastBottom - WaveGap - waveLabel.sizeDelta.y) + BottomPadding;
         }
         panelRect.sizeDelta = new Vector2(panelRect.sizeDelta.x, height);
-    }
-
-    static string Initial(string label)
-    {
-        switch (label)
-        {
-            case "Restaurant": return "R";
-            case "Bar": return "B";
-            case "Pool": return "P";
-            case "Wellness": return "W";
-            default: return "H";
-        }
     }
 }

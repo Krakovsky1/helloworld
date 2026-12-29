@@ -6,7 +6,7 @@ using UnityEngine;
 //
 // Počas prijatej vlny sa zbiera (bez zásahu do pravidiel hry):
 //   - každé hodnotenie: typ požiadavky, čas čakania (GuestServiceManager.OnRequestRated),
-//   - požiadavky, ktoré čakali, lebo budova nemala voľný personál (PRIRADIŤ bolo sivé),
+//   - požiadavky, ktoré čakali, lebo budova nemala voľný personál (hráč mal presunúť / najať zamestnanca),
 //   - požiadavky, ktoré čakali vyše 5 s, hoci personál voľný bol (hráč ich priradil neskoro),
 //   - nevybavené požiadavky na konci pobytu.
 // Okno výsledku vlny (GuestWaveResultPopup) z toho ukáže najviac 3 zrozumiteľné dôvody (ExplainResult).
@@ -213,8 +213,8 @@ public class WaveReport : MonoBehaviour
         {
             // napr. po načítaní uloženej hry - podrobnosti vlny nie sú známe
             if (lines.Count == 0)
-                lines.Add(UiText.T("why_unknown", "Hviezdičky dáva hosť podľa toho, ako rýchlo priradíš personál – do 5 sekúnd dostaneš 5 hviezdičiek.",
-                    "Guests rate how fast you assign staff – within 5 seconds you get 5 stars."));
+                lines.Add(UiText.T("why_unknown2", "Hviezdičky dáva hosť podľa toho, ako rýchlo ho obslúži voľný zamestnanec – do 5 sekúnd dostaneš 5 hviezdičiek. Presúvaj personál tam, kde je najviac požiadaviek.",
+                    "Guests rate how fast a free employee serves them – within 5 seconds you get 5 stars. Move staff to where most requests are."));
             return Join(lines);
         }
 
@@ -260,8 +260,8 @@ public class WaveReport : MonoBehaviour
 
         if (shortCount > 0 && lines.Count < MaxLines)
         {
-            lines.Add(UiText.T("why_no_staff", "Chýbal voľný personál ({0}) – požiadavky, ktoré čakali na voľného zamestnanca: {1}. Najmi ďalšieho zamestnanca.",
-                "Not enough free staff ({0}) – requests that had to wait for a free employee: {1}. Hire another employee.", ServiceName(shortType), shortCount));
+            lines.Add(UiText.T("why_no_staff2", "Chýbal voľný personál ({0}) – požiadavky, ktoré čakali na voľného zamestnanca: {1}. Presuň sem zamestnancov z menej vyťažených budov alebo najmi ďalšieho.",
+                "Not enough free staff ({0}) – requests that had to wait for a free employee: {1}. Move employees here from quieter buildings or hire another one.", ServiceName(shortType), shortCount));
         }
 
         if (slowCount > 0 && lines.Count < MaxLines)

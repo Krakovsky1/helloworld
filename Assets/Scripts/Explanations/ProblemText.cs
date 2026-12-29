@@ -2,8 +2,9 @@ using System.Collections.Generic;
 using UnityEngine;
 
 // NFR-10: Krátke a zrozumiteľné dôvody problémov, ktoré vidí hráč.
-// Napr. prečo sa požiadavka hosťa nedá priradiť (tlačidlo PRIRADIŤ je sivé):
+// Napr. prečo požiadavka hosťa čaká (nikto voľný ju neprevezme):
 //   "Bazén nie je postavený", "Reštaurácia: bez personálu", "Plážový bar: personál obsadený", "VIP: treba 2 voľných".
+// Hráč to vyrieši presunom / najatím zamestnanca (tlačidlo PERSONÁL pri požiadavke).
 // Texty: najprv tabuľka GameTexts, inak slovenčina / angličtina z kódu (UiText).
 public static class ProblemText
 {
@@ -42,7 +43,7 @@ public static class ProblemText
         if (roster == null) return null;
 
         string service = WaveReport.ServiceName(type);
-        var employees = roster.EmployeesFor(type);
+        var employees = roster.EmployeesFor(type);   // zamestnanci budov, ktoré službu poskytujú
         if (employees.Count == 0)
         {
             foreach (var label in StaffRoster.BuildingsFor(type))

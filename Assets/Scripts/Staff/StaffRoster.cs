@@ -4,19 +4,23 @@ using UnityEngine;
 
 // FR-13 / FR-14 / FR-15: Personál po budovách.
 //
-// Každá budova má vlastných zamestnancov (Hotel, Reštaurácia, Bar, Bazén, Wellness).
+// Každý zamestnanec pracuje v jednej budove (Hotel, Reštaurácia, Bar, Bazén, Wellness).
+// Hráč ho môže kedykoľvek presunúť do inej postavenej budovy (TryMove) - aj počas vlny, ak práve
+// nikoho neobsluhuje. Počet zamestnancov v budove nie je obmedzený (pokojne 8 na bare).
+// Hostí obsluhujú automaticky voľní zamestnanci budovy, ktorá danú službu poskytuje (GuestServiceManager) -
+// hráč už nevyberá zamestnanca ku každej požiadavke, len rozdeľuje personál medzi budovy.
 // Zamestnanec má hodnotenie 1 – 3 hviezdičky:
 //   - kapacita: 1★ a 2★ obslúžia naraz jedného hosťa, len 3★ zvládne dvoch (CapacityByStars),
 //   - lepšia obsluha: hosť dá za obsluhu o (hviezdičky - 1) hviezdičky viac (najviac 5) -
 //     2★ teda obsluhuje kvalitnejšie, ale nie viac hostí naraz.
 //
 // Na začiatku má každá budova 2 zamestnancov s 1★ (bazén / wellness až keď je postavený).
-// Hráč môže pre každú budovu najať ešte (StaffRoster.HireLimits / HireCosts):
-//   1 zamestnanca 1★ za 50 mincí, 2 zamestnancov 2★ po 120 mincí, 2 zamestnancov 3★ po 250 mincí.
+// Najímanie (StaffRoster.HireLimits / HireCosts) - limit je spoločný pre celý rezort a rastie s počtom
+// postavených budov: za každú budovu 1 zamestnanec 1★ (50 mincí), 2 s 2★ (po 120) a 2 s 3★ (po 250).
+// Najatý zamestnanec začne pracovať v budove, ktorej personál má hráč práve otvorený.
 //
 // Kto obsluhuje hostí: Room -> Hotel, Food -> Reštaurácia, Drink -> Bar, Relax -> Bazén aj Wellness.
-// Pri požiadavke hosťa hráč vyberie konkrétneho zamestnanca (StaffPicker) - GuestServiceManager
-// si u neho rezervuje miesto (slot) a po skončení obsluhy ho uvoľní.
+// GuestServiceManager si u voľného zamestnanca rezervuje miesto (slot) a po skončení obsluhy ho uvoľní.
 // Vytvára sa automaticky (StaffBuildingButtons), v scéne netreba nič nastavovať.
 public class StaffRoster : MonoBehaviour
 {
@@ -39,16 +43,29 @@ public class StaffRoster : MonoBehaviour
     // Index = hviezdičky. Koľko hostí zamestnanec obslúži naraz.
     public static readonly int[] CapacityByStars = { 0, 1, 1, 2 };
 
-    // Index = hviezdičky. Koľko zamestnancov danej úrovne sa dá NAJAŤ (navyše k štartovým).
+    // Index = hviezdičky. Koľko zamestnancov danej úrovne sa dá NAJAŤ (navyše k štartovým) za každú postavenú budovu.
     public static readonly int[] HireLimits = { 0, 1, 2, 2 };
     // Index = hviezdičky. Cena najatia v minciach.
     public static readonly int[] HireCosts = { 0, 50, 120, 250 };
 
     public static readonly string[] AllBuildings = { "Hotel", "Restaurant", "Bar", "Pool", "Wellness" };
 
+    /// <summary>Písmeno budovy ako na ikonkách nad budovami (H, R, B, P, W).</summary>
+    public static string Initial(string label)
+    {
+        switch (label)
+        {
+            case "Restaurant": return "R";
+            case "Bar": return "B";
+            case "Pool": return "P";
+            case "Wellness": return "W";
+            default: return "H";
+        }
+    }
+
     public static StaffRoster Instance { get; private set; }
 
-    /// <summary>Zmena personálu: najatie, obsadenie / uvoľnenie zamestnanca, obnova zo save.</summary>
+    /// <summary>Zmena personálu: najatie, presun, obsadenie / uvoľnenie zamestnanca, obnova zo save.</summary>
     public event Action Changed;
 
     static readonly string[] FirstNames =
@@ -227,14 +244,20 @@ public class StaffRoster : MonoBehaviour
 
     // ------------------------------------------------------------------ najímanie
 
-    /// <summary>Koľko zamestnancov s danými hviezdičkami sa ešte dá pre budovu najať.</summary>
-    public int HiresLeft(string label, int stars)
+    /// <summary>Koľko zamestnancov s danými hviezdičkami sa ešte dá najať (spoločne pre celý rezort).</summary>
+    public int HiresLeft(int stars)
     {
         if (stars < 1 || stars > MaxStars) return 0;
-        int have = CountInBuilding(label, stars);
-        int baseCount = stars == 1 ? StartingStaffPerBuilding : 0;
-        return Mathf.Max(0, HireLimits[stars] - Mathf.Max(0, have - baseCount));
+        int have = 0;
+        foreach (var e in employees)
+            if (e.stars == stars) have++;
+        int buildings = Mathf.Max(1, initialized.Count);
+        int baseCount = stars == 1 ? StartingStaffPerBuilding * buildings : 0;
+        return Mathf.Max(0, HireLimits[stars] * buildings - Mathf.Max(0, have - baseCount));
     }
+
+    // Spätná kompatibilita: limit už nie je po budovách.
+    public int HiresLeft(string label, int stars) => HiresLeft(stars);
 
     // "1 hviezdička", "2 hviezdičky", "3 hviezdičky" (písmo v hre nemusí mať znak ★)
     public static string StarsWord(int stars)
@@ -259,10 +282,10 @@ public class StaffRoster : MonoBehaviour
             reason = StaffText.T("staff_building_missing", "Budova ešte nie je postavená.", "The building is not built yet.");
             return false;
         }
-        if (HiresLeft(label, stars) <= 0)
+        if (HiresLeft(stars) <= 0)
         {
-            reason = StaffText.T("staff_hire_limit2", "Viac zamestnancov s týmto hodnotením ({0}) sa do tejto budovy najať nedá.",
-                                 "You can't hire more employees with this rating ({0}) for this building.", StarsWord(stars));
+            reason = StaffText.T("staff_hire_limit3", "Viac zamestnancov s hodnotením {0} sa teraz najať nedá. Limit stúpne s ďalšou postavenou budovou.",
+                                 "You can't hire more employees rated {0} right now. The limit grows with every new building.", StarsWord(stars));
             return false;
         }
         var res = ResortResources.Instance;
@@ -293,6 +316,50 @@ public class StaffRoster : MonoBehaviour
         NotifyChanged();
         SaveManager.RequestSave();
         return e;
+    }
+
+    // ------------------------------------------------------------------ presun medzi budovami
+
+    /// <summary>Dá sa zamestnanec presunúť do budovy? (len postavená budova a zamestnanec práve nikoho neobsluhuje)</summary>
+    public bool CanMove(Employee e, string label, out string reason)
+    {
+        reason = null;
+        if (e == null || !employees.Contains(e))
+        {
+            reason = StaffText.T("staff_move_missing", "Zamestnanec už nepracuje v rezorte.", "This employee no longer works here.");
+            return false;
+        }
+        if (e.building == label) return true;
+        if (!IsBuildingAvailable(label))
+        {
+            reason = StaffText.T("staff_building_missing", "Budova ešte nie je postavená.", "The building is not built yet.");
+            return false;
+        }
+        if (e.IsBusy)
+        {
+            reason = StaffText.T("staff_move_busy", "{0} práve obsluhuje hosťa – presunúť ho môžeš, keď skončí.",
+                                 "{0} is serving a guest – you can move them when they finish.", e.name);
+            return false;
+        }
+        return true;
+    }
+
+    /// <summary>Presunie zamestnanca do inej budovy. Hneď začne obsluhovať hostí tejto budovy.</summary>
+    public bool TryMove(Employee e, string label)
+    {
+        if (!CanMove(e, label, out string reason))
+        {
+            Debug.Log("FR-14: " + reason);
+            return false;
+        }
+        if (e.building == label) return true;
+
+        string from = e.building;
+        e.building = label;
+        Debug.Log("FR-14: " + e.name + " presunutý z budovy " + from + " do " + label + ".");
+        NotifyChanged();
+        SaveManager.RequestSave();
+        return true;
     }
 
     // ------------------------------------------------------------------ obsluha hostí
@@ -439,6 +506,7 @@ public class StaffRoster : MonoBehaviour
             nextId = Mathf.Max(nextId, s.id + 1);
             initialized.Add(s.building);
         }
+
         if (save.initializedBuildings != null)
             foreach (var label in save.initializedBuildings) initialized.Add(label);
 

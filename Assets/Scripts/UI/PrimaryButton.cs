@@ -1,7 +1,8 @@
 using UnityEngine;
 
 // NFR-07: hlavná akcia obrazovky má komponent PrimaryButton.
-// Ostrov: Spustiť vlnu. Vlna: Priradiť. Personál: Vybrať. Výsledok: Vyzdvihnúť.
+// Ostrov: Spustiť vlnu. Vlna: Personál (keď požiadavka čaká na voľného zamestnanca). Personál: Najať.
+// Výsledok: Vyzdvihnúť.
 // Vylepšenie: Vylepšiť. VIP ponuka: Pozvať. VIP priania: Splniť.
 // Zavrieť, odmietnuť, odložiť, zrušiť stavbu a urýchliť hlavné nie sú.
 public class PrimaryButton : MonoBehaviour

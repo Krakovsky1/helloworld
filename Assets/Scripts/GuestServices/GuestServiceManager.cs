@@ -4,6 +4,11 @@ using System.Collections;
 using System.Collections.Generic;
 using UnityEngine;
 
+// Požiadavky hostí a ich obsluha.
+// FR-14 (zjednodušené): hráč už nepriraďuje zamestnanca ku každej požiadavke. Požiadavku automaticky
+// prevezme voľný zamestnanec budovy, ktorá službu poskytuje (izba -> hotel, jedlo -> reštaurácia,
+// nápoj -> bar, relax -> bazén / wellness). Hráč ovplyvňuje obsluhu tým, koľko zamestnancov má v ktorej
+// budove (presun v paneli personálu). Hodnotenie hosťa stále závisí od času čakania na voľného zamestnanca.
 public class GuestServiceManager : MonoBehaviour
 {
     [Header("Nastavenie obsluhy")]
@@ -185,6 +190,7 @@ public class GuestServiceManager : MonoBehaviour
         _ = Roster;   // prihlásenie na zmeny personálu
         HookWaves();
         ReportServiceQueues();
+        RequestAutoAssign();
     }
 
     // ------------------------------------------------------------------
@@ -290,6 +296,7 @@ public class GuestServiceManager : MonoBehaviour
             OnRequestsChanged?.Invoke();
         }
 
+        RequestAutoAssign();   // poistka - napr. po obnove uloženej hry
         ReportServiceQueues();
     }
 
@@ -417,7 +424,75 @@ public class GuestServiceManager : MonoBehaviour
     private void HandleStaffChanged()
     {
         PromotePendingRequests();
+        RequestAutoAssign();
         ReportServiceQueues();
+    }
+
+    // ------------------------------------------------------------------
+    // Automatická obsluha: čakajúce požiadavky (od najstaršej) prevezmú voľní zamestnanci.
+    // Beží na konci snímku (LateUpdate), aby obnova uloženej hry (FR-39) stihla najprv vrátiť
+    // rozbehnutú obsluhu a požiadavky sa nepriradili druhýkrát.
+    // ------------------------------------------------------------------
+
+    private bool autoAssignPending;
+    private bool autoAssigning;
+
+    private void RequestAutoAssign()
+    {
+        autoAssignPending = true;
+    }
+
+    private void LateUpdate()
+    {
+        if (!autoAssignPending)
+            return;
+
+        autoAssignPending = false;
+        AutoAssignWaiting();
+    }
+
+    /// <summary>Priradí voľných zamestnancov čakajúcim požiadavkám. Vráti počet priradených.</summary>
+    public int AutoAssignWaiting()
+    {
+        if (autoAssigning || (Roster == null && staffManager == null))
+            return 0;
+
+        autoAssigning = true;
+        int assigned = 0;
+        try
+        {
+            bool progress = true;
+            while (progress)
+            {
+                progress = false;
+
+                var waiting = new List<ServiceRequest>();
+                foreach (ServiceRequest request in activeRequests)
+                {
+                    if (request != null && !request.IsAssigned && request.Guest != null &&
+                        request.Need != null && !request.Need.IsCompleted)
+                        waiting.Add(request);
+                }
+                waiting.Sort((a, b) => a.CreatedAt.CompareTo(b.CreatedAt));   // kto čaká dlhšie, ide prvý
+
+                foreach (ServiceRequest request in waiting)
+                {
+                    if (!CanAssign(request))
+                        continue;
+                    if (AssignRequest(request, null))
+                    {
+                        assigned++;
+                        progress = true;   // priradenie mohlo zobraziť ďalšie požiadavky z frontu
+                    }
+                }
+            }
+        }
+        finally
+        {
+            autoAssigning = false;
+        }
+
+        return assigned;
     }
 
     public void RegisterGuest(GuestNeeds guest)
@@ -494,6 +569,7 @@ public class GuestServiceManager : MonoBehaviour
         }
 
         PromotePendingRequests();
+        RequestAutoAssign();
         OnRequestsChanged?.Invoke();
     }
 
@@ -584,13 +660,13 @@ public class GuestServiceManager : MonoBehaviour
                guest.GetComponentInChildren<VipGuestMarker>(true) != null;
     }
 
-    // Bez výberu zamestnanca: obslúži najlepší voľný zamestnanec budovy.
+    // Obslúži najlepší voľný zamestnanec budovy (volá automatická obsluha).
     public bool AssignRequest(ServiceRequest request)
     {
         return AssignRequest(request, null);
     }
 
-    // FR-14: hráč vybral konkrétneho zamestnanca budovy (StaffPicker).
+    // employee = konkrétny zamestnanec (null = najlepší voľný v budove).
     public bool AssignRequest(ServiceRequest request, StaffRoster.Employee employee)
     {
         if (request == null || request.IsAssigned)
@@ -765,8 +841,9 @@ public class GuestServiceManager : MonoBehaviour
 
         Debug.Log("Sluzba " + request.Type + " dokoncena. Uvolneni zamestnanci: " + request.StaffRequired + ".");
 
-        // Uvolnilo sa miesto: zobrazime dalsiu cakajucu poziadavku.
+        // Uvolnilo sa miesto: zobrazime dalsiu cakajucu poziadavku a volny zamestnanec ju hned prevezme.
         PromotePendingRequests();
+        RequestAutoAssign();
         OnRequestsChanged?.Invoke();
     }
 
