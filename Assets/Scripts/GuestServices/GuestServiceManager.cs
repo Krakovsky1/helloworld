@@ -441,7 +441,12 @@ public class GuestServiceManager : MonoBehaviour
     {
         StaffRoster roster = Roster;
         if (roster != null)
-            return roster.TryReserve(request.Type, preferred, request.StaffRequired, request.Servers);
+        {
+            // SCRUM-102: hosťa obsluhuje personál budovy, v ktorej je (napr. Relax v bazéne = personál bazéna).
+            string building = preferred == null ? GuestBuilding(request) : null;
+            if (building == Unavailable) return false;
+            return roster.TryReserve(request.Type, preferred, request.StaffRequired, request.Servers, building);
+        }
 
         return staffManager != null && staffManager.TryAssignStaff(request.StaffRequired);
     }
@@ -459,13 +464,31 @@ public class GuestServiceManager : MonoBehaviour
             staffManager.ReleaseStaff(request.StaffRequired);
     }
 
+    const string Unavailable = "\u0000";
+
+    // SCRUM-102: budova, v ktorej hosť je a ktorá jeho požiadavku obsluhuje (null = ktorákoľvek budova danej služby,
+    // Unavailable = hosť práve prechádza medzi budovami - obsluha počká, kým dôjde).
+    static string GuestBuilding(ServiceRequest request)
+    {
+        var visit = request != null && request.Guest != null ? request.Guest.GetComponent<GuestVisit>() : null;
+        if (visit == null) return null;
+        if (visit.Heading != null && visit.Heading != visit.Building) return Unavailable;
+        if (string.IsNullOrEmpty(visit.Building)) return null;
+        return Array.IndexOf(StaffRoster.BuildingsFor(request.Type), visit.Building) >= 0 ? visit.Building : null;
+    }
+
     /// <summary>FR-14: dá sa požiadavka obslúžiť (má budova dosť voľných miest)?</summary>
     public bool CanAssign(ServiceRequest request)
     {
         if (request == null || request.IsAssigned) return false;
         StaffRoster roster = Roster;
         if (roster != null)
+        {
+            string building = GuestBuilding(request);
+            if (building == Unavailable) return false;
+            if (building != null) return roster.FreeSlotsInBuilding(building) >= request.StaffRequired;
             return roster.FreeSlotsFor(request.Type) >= request.StaffRequired;
+        }
         return staffManager != null && staffManager.AvailableStaff >= request.StaffRequired;
     }
 
