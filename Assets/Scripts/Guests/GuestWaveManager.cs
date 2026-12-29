@@ -144,6 +144,9 @@ public partial class GuestWaveManager : MonoBehaviour
 
         if (swb != null)
             startButton = swb.GetComponent<Button>();
+
+        // SCRUM-102: mriežka ostrova pre chôdzu hostí sa pripraví hneď po načítaní scény (nie až pri prvom hosťovi).
+        StartCoroutine(PrebuildNav());
     }
 
     // ----------------------------------------------------------------
@@ -647,6 +650,9 @@ public partial class GuestWaveManager : MonoBehaviour
         GuestNeeds guestNeeds = root.AddComponent<GuestNeeds>();
         root.AddComponent<GuestNeedsGenerator>();
 
+        // SCRUM-102: v ktorej budove hosť je (chodí medzi budovami podľa požiadaviek).
+        root.AddComponent<GuestVisit>();
+
         // Hosťa zaregistrujeme ešte pred spustením generovania potrieb.
         // Ak manažér nebol nájdený pri štarte, skúsime ho vyhľadať teraz.
         if (guestServiceManager == null)
@@ -765,10 +771,18 @@ public partial class GuestWaveManager : MonoBehaviour
         var needsGenerator =
             guest.GetComponent<GuestNeedsGenerator>();
 
+        var visit = guest.GetComponent<GuestVisit>();
+
         float offset = UnityEngine.Random.Range(-0.08f, 0.08f);
 
         float speed =
             guestSpeed * UnityEngine.Random.Range(0.9f, 1.1f);
+
+        if (visit != null)
+        {
+            visit.SideOffset = offset;
+            visit.Speed = speed;
+        }
 
         var points = new List<Vector3> { start };
 
@@ -777,79 +791,139 @@ public partial class GuestWaveManager : MonoBehaviour
             points.Add(Offset(path, i, offset));
         }
 
-        for (int i = 1; i < points.Count; i++)
+        // SCRUM-102: hosť ide z móla do budovy podľa svojej prvej požiadavky (nie všetci hneď do hotela).
+        // Požiadavka sa vyberie vopred, ale vznikne (a zaberie kapacitu) až keď hosť do budovy vojde.
+        var nav = Nav();
+        int land = nav != null ? LandStartIndex(points, nav) : -1;
+        int walked = 0;
+        bool entered = false;
+
+        if (land >= 0)
         {
-            yield return WalkSegment(
-                guest.transform,
-                points[i - 1],
-                points[i],
-                speed
-            );
+            for (int i = 1; i <= land; i++)
+                yield return WalkSegment(guest.transform, points[i - 1], points[i], speed);
+            walked = land;
+
+            string target = FirstBuilding(guest) ?? hotelLabel;
+            Door door;
+            bool hasDoor = TryGetDoor(target, out door);
+            if (!hasDoor && target != hotelLabel)
+            {
+                target = hotelLabel;
+                hasDoor = TryGetDoor(target, out door);
+            }
+
+            int join = hasDoor ? BestArrivalJoin(points, land, door.entry, nav) : -1;
+            if (join >= 0)
+            {
+                for (int i = walked + 1; i <= join; i++)
+                    yield return WalkSegment(guest.transform, points[i - 1], points[i], speed);
+                walked = join;
+
+                var route = new List<Vector3>();
+                if (nav.FindPath(guest.transform.position, door.entry, route))
+                {
+                    yield return WalkNavPath(guest.transform, route, speed, offset, null);
+                    yield return ArriveAtBuilding(guest, visit, target, door, speed);
+                    entered = true;
+                }
+            }
         }
 
-        var hotel = upgrades != null
-            ? upgrades.GetBuilding(hotelLabel)
-            : null;
-
-        if (hotel != null)
+        if (!entered)
         {
-            var h = hotel.transform;
+            // Pôvodná trasa: celá cesta z móla a potom do hotela.
+            for (int i = walked + 1; i < points.Count; i++)
+            {
+                yield return WalkSegment(
+                    guest.transform,
+                    points[i - 1],
+                    points[i],
+                    speed
+                );
+            }
 
-            Vector3 from = guest.transform.position;
-            Vector3 entry = h.TransformPoint(hotelEntryLocal);
-            Vector3 front = h.TransformPoint(hotelFrontLocal);
-            Vector3 door = h.TransformPoint(hotelDoorLocal);
+            var hotel = upgrades != null
+                ? upgrades.GetBuilding(hotelLabel)
+                : null;
 
-            yield return WalkSegment(
-                guest.transform,
-                from,
-                entry,
-                speed
-            );
+            if (hotel != null)
+            {
+                var h = hotel.transform;
 
-            yield return WalkSegment(
-                guest.transform,
-                entry,
-                front,
-                speed
-            );
+                Vector3 from = guest.transform.position;
+                Vector3 entry = h.TransformPoint(hotelEntryLocal);
+                Vector3 front = h.TransformPoint(hotelFrontLocal);
+                Vector3 door = h.TransformPoint(hotelDoorLocal);
 
-            // Hosť vojde do dverí, zmenší sa a zmizne (ako predtým).
-            // Objekt hosťa ostáva aktívny (len neviditeľný), aby fungovali
-            // jeho potreby, panel ACCEPT/REJECT a neskôr odchod z ostrova.
-            yield return WalkScaled(
-                guest.transform,
-                front,
-                door,
-                speed,
-                guestScale,
-                0f
-            );
+                yield return WalkSegment(
+                    guest.transform,
+                    from,
+                    entry,
+                    speed
+                );
 
-            HideGuest(guest);
+                yield return WalkSegment(
+                    guest.transform,
+                    entry,
+                    front,
+                    speed
+                );
 
-            if (anim != null)
-                anim.state = CharState.Idle;
+                // Hosť vojde do dverí, zmenší sa a zmizne (ako predtým).
+                // Objekt hosťa ostáva aktívny (len neviditeľný), aby fungovali
+                // jeho potreby, panel ACCEPT/REJECT a neskôr odchod z ostrova.
+                yield return WalkScaled(
+                    guest.transform,
+                    front,
+                    door,
+                    speed,
+                    guestScale,
+                    0f
+                );
 
-            if (needsGenerator != null)
-                needsGenerator.StartGenerating();
+                HideGuest(guest);
 
-            Debug.Log(
-                guest.name + " je ubytovaný v rezorte."
-            );
+                if (anim != null)
+                    anim.state = CharState.Idle;
+
+                if (visit != null)
+                {
+                    visit.Building = hotelLabel;
+                    visit.Inside = true;
+                }
+            }
+            else
+            {
+                Debug.LogWarning(
+                    "GuestWaveManager: Hotel sa nenašiel. Hosť zostáva na poslednom bode trasy."
+                );
+
+                if (anim != null)
+                    anim.state = CharState.Happy;
+            }
         }
-        else
+
+        // Až teraz (hosť je v budove) vznikne prvá požiadavka. Ďalšie vznikajú až v budove,
+        // ktorá ich obsluhuje (hosť k nej najprv dôjde) - ak hosť chodí po mriežke ostrova.
+        if (needsGenerator != null)
         {
-            Debug.LogWarning(
-                "GuestWaveManager: Hotel sa nenašiel. Hosť zostáva na poslednom bode trasy."
-            );
-
-            if (anim != null)
-                anim.state = CharState.Happy;
+            needsGenerator.DeferUntilArrival = entered;
+            needsGenerator.StartGenerating();
+            if (entered && visit != null)
+                CommitPendingHere(guest, visit);
         }
+
+        Debug.Log(
+            guest.name + " je v rezorte" +
+            (visit != null && visit.Building != null ? " (" + visit.Building + ")." : ".")
+        );
 
         // Označíme hosťa ako dorazeného.
         RegisterGuestArrival();
+
+        // Ďalej chodí z budovy do budovy podľa požiadaviek.
+        StartVisits(guest, visit);
     }
 
     // ----------------------------------------------------------------

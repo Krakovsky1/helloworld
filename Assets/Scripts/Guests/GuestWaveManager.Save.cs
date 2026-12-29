@@ -336,6 +336,9 @@ public partial class GuestWaveManager
                 generator.StartGenerating();
             }
 
+            // SCRUM-102: hosť sa objaví v budove svojej požiadavky (inak v hoteli) a ďalej chodí medzi budovami.
+            PlaceRestoredGuest(guest);
+
             currentWaveGuests.Add(guest);
             ExpectedGuests++;
             ArrivedGuests++;
@@ -346,7 +349,7 @@ public partial class GuestWaveManager
         Debug.Log(
             "FR-39 | Obnovená vlna " +
             WaveNumber + ": " +
-            ExpectedGuests + " hostí je v hoteli.");
+            ExpectedGuests + " hostí je v rezorte.");
 
         CheckWaveReady();
 

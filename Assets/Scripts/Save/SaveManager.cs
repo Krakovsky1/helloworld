@@ -313,7 +313,7 @@ public class SaveManager : MonoBehaviour
         }
     }
 
-    // Rozohraná vlna - pokračuje z uloženej fázy, časovače podľa času servera.
+    // Rozohraná vlna - pokračuje z uloženej fázy: pobyt s uloženým zostávajúcim časom, cooldown podľa času servera.
     void RestoreWave(SaveData data)
     {
         var w = data.wave;
@@ -394,15 +394,17 @@ public class SaveManager : MonoBehaviour
         }
     }
 
-    // Pobyt hostí plynie aj počas vypnutej hry.
-    // Ak máme serverový čas, rozhoduje absolútny koniec pobytu.
-    // Offline fallback: použije sa posledný uložený zostávajúci čas.
+    // Pobyt hostí (vlna) počas vypnutej hry stojí - pokračuje presne s uloženým zostávajúcim časom.
+    // Absolútny koniec (stayEndUnix) sa použije len pri starom uložení, ktoré zostávajúci čas nemá.
     static float StayRemaining(WaveSave w, double now)
     {
+        if (w.stayRemaining >= 0f)
+            return w.stayRemaining;
+
         if (w.stayEndUnix >= 0.0 && now >= 0.0)
             return (float)(w.stayEndUnix - now);
 
-        return w.stayRemaining >= 0f ? w.stayRemaining : 0f;
+        return 0f;
     }
 
     // Cooldown po vlne: beží podľa času servera aj keď je hra zatvorená (ako stavby budov).
