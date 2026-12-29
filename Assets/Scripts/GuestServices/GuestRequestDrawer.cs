@@ -7,11 +7,13 @@ using UnityEngine.UI;
 //  [▷ 3]   zatvorený: len záložka so šípkou a červeným krúžkom = počet nevybavených požiadaviek
 //  ┌──────────────────────────────┐[◁]
 //  │ POŽIADAVKY HOSTÍ             │
-//  │ (F) [ikonka  Jedlo     ] [A] │   F = portrét hosťa, Z = želanie (+ čakanie / kto obsluhuje), A = PRIRADIŤ
-//  │ (F) [ikonka  Nápoj     ] [A] │   najnovšia požiadavka je hore, zoznam sa dá skrolovať
+//  │ (F) [ikonka  Jedlo     ] [P] │   F = portrét hosťa, Z = želanie (+ čakanie / kto obsluhuje), P = PERSONÁL
+//  │ (F) [ikonka  Nápoj     ] [P] │   najnovšia požiadavka je hore, zoznam sa dá skrolovať
 //  └──────────────────────────────┘
 //
-// Údaje berie z GuestServiceManager (aktívne požiadavky), PRIRADIŤ otvorí výber zamestnanca (StaffPicker).
+// Údaje berie z GuestServiceManager (aktívne požiadavky). Hostí obsluhujú zamestnanci budov automaticky.
+// Keď požiadavka čaká, lebo v budove nie je voľný zamestnanec, PERSONÁL otvorí panel personálu tejto
+// budovy - hráč tam presunie alebo najme zamestnanca.
 // Vytvára ho GuestServiceUI a je viditeľný spolu s ním (počas prijatej vlny). Celé UI sa stavia v kóde.
 public class GuestRequestDrawer : MonoBehaviour
 {
@@ -233,35 +235,43 @@ public class GuestRequestDrawer : MonoBehaviour
         row.sub.text = StaffText.T("request_waiting", "čaká {0} s", "waiting {0} s", Mathf.FloorToInt(waited)) + extra;
         row.sub.color = waited <= 10f ? SubColor : waited <= 15f ? WarnColor : BadColor;
 
-        bool can = services != null && services.CanAssign(request);
-
-        // NFR-10: keď sa požiadavka nedá priradiť, hráč vidí prečo (napr. "Plážový bar: personál obsadený").
-        if (!can)
+        // Voľný zamestnanec požiadavku prevezme sám (najneskôr na konci snímku).
+        // Čaká len vtedy, keď v budove nikto voľný nie je - NFR-10: hráč vidí prečo.
+        bool canBeServed = services != null && services.CanAssign(request);
+        if (!canBeServed)
         {
             string why = ProblemText.WhyCannotAssign(request);
             if (!string.IsNullOrEmpty(why))
                 row.sub.text = Mathf.FloorToInt(waited) + " s  •  " + why;
         }
 
-        row.button.interactable = can;
-        row.buttonImage.sprite = can ? UpgradePopup.Sprites.Green : UpgradePopup.Sprites.Gray;
-        row.buttonText.text = GameText.GetOr("assign", StaffText.T("request_assign", "PRIRADIŤ", "ASSIGN"));
-        row.buttonText.color = can ? Color.white : new Color(0.85f, 0.85f, 0.85f, 1f);
+        // PERSONÁL: otvorí personál budovy, ktorá požiadavku obsluhuje (presun / najatie zamestnanca).
+        bool canOpen = StaffRoster.Instance != null && ServingBuilding(request.Type) != null;
+        bool highlight = canOpen && !canBeServed;
+        row.button.interactable = canOpen;
+        row.buttonImage.sprite = highlight ? UpgradePopup.Sprites.Green : UpgradePopup.Sprites.WoodButton;
+        row.buttonText.text = StaffText.T("request_staff_btn", "PERSONÁL", "STAFF");
+        row.buttonText.color = highlight ? Color.white : SubColor;
     }
 
-    void OnAssignClicked(Row row)
+    void OnStaffClicked(Row row)
     {
         var request = row.request;
-        if (services == null || request == null || request.IsAssigned) return;
+        if (request == null || request.IsAssigned) return;
 
-        if (StaffRoster.Instance != null)
-        {
-            StaffPicker.Open(services, request);
-            return;
-        }
+        string building = ServingBuilding(request.Type);
+        if (building != null)
+            StaffBuildingButtons.OpenStaffPanel(building);
+    }
 
-        if (!services.AssignRequest(request))
-            Debug.Log("Požiadavku sa nepodarilo priradiť.");
+    // Budova, ktorá požiadavku obsluhuje (relax: bazén, ak je postavený, inak wellness).
+    static string ServingBuilding(GuestNeedType type)
+    {
+        var roster = StaffRoster.Instance;
+        foreach (var label in StaffRoster.BuildingsFor(type))
+            if (roster == null || roster.IsBuildingAvailable(label))
+                return label;
+        return null;
     }
 
     // ------------------------------------------------------------------ pomocné
@@ -544,8 +554,8 @@ public class GuestRequestDrawer : MonoBehaviour
         fill.raycastTarget = false;
         row.progress.SetActive(false);
 
-        // A - tlačidlo PRIRADIŤ
-        row.button = StaffUi.CreateButton(row.root.transform, "Assign", "", UpgradePopup.Sprites.Green, Vector2.zero, new Vector2(136f, 56f), 19,
+        // P - tlačidlo PERSONÁL (otvorí personál budovy, ktorá požiadavku obsluhuje)
+        row.button = StaffUi.CreateButton(row.root.transform, "Staff", "", UpgradePopup.Sprites.Green, Vector2.zero, new Vector2(136f, 56f), 19,
                                           out row.buttonImage, out row.buttonText);
         // nápis drží odstup od okrajov tlačidla a dlhší preklad sa zmenší (nie pretečie)
         StaffUi.FitText(row.buttonText, 11, 10f, 12f);
@@ -553,7 +563,7 @@ public class GuestRequestDrawer : MonoBehaviour
         ar.anchorMin = ar.anchorMax = new Vector2(1f, 0.5f);
         ar.pivot = new Vector2(1f, 0.5f);
         ar.anchoredPosition = new Vector2(-8f, 0f);
-        row.button.onClick.AddListener(() => OnAssignClicked(row));
+        row.button.onClick.AddListener(() => OnStaffClicked(row));
 
         return row;
     }

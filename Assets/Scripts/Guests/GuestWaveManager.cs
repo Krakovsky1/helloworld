@@ -924,6 +924,12 @@ public partial class GuestWaveManager : MonoBehaviour
         return true;
     }
 
+    // Pokuta za odmietnutie vlny (mince).
+    public const int RejectPenaltyCoins = 10;
+
+    // Koľko mincí sa naposledy zaplatilo za odmietnutie (výsledok vlny ukáže dôvod).
+    public int RejectPenaltyPaid { get; private set; }
+
     // Zavolá UI po kliknutí na REJECT ALL. Hostí zámerne nemažeme
     // ani neteleportujeme; ich odchod zabezpečí samostatná animácia.
     public bool RejectCurrentWave()
@@ -938,7 +944,18 @@ public partial class GuestWaveManager : MonoBehaviour
         WaveDecisionMade = true;
         IsWaveAccepted = false;
 
-        Debug.Log("Hráč odmietol celú vlnu hostí.");
+        // Odmietnutie stojí mince, aby sa vlny nedali odmietať dookola (kým hráč nemá dosť mincí, zoberie sa, čo má).
+        RejectPenaltyPaid = 0;
+        var resources = ResortResources.Instance;
+        if (resources != null && RejectPenaltyCoins > 0)
+        {
+            RejectPenaltyPaid = Mathf.Min(RejectPenaltyCoins, resources.Coins);
+            if (RejectPenaltyPaid > 0)
+                resources.AddCoins(-RejectPenaltyPaid);
+        }
+
+        Debug.Log("Hráč odmietol celú vlnu hostí" +
+                  (RejectPenaltyPaid > 0 ? " (pokuta " + RejectPenaltyPaid + " mincí)." : "."));
         WaveRejected?.Invoke(CurrentWaveGuests);
 
         // Odmietnutí hostia hneď odchádzajú z hotela na loď.

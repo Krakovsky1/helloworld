@@ -173,9 +173,9 @@ public class LiveGameTests
         Assert.Contains("PrimaryButton.Ensure(assignButton)", assign);
         Assert.Contains("PrimaryButton.Clear(assignButton)", assign);
 
-        string staff = File.ReadAllText(Path.Combine(scripts, "Staff", "StaffPicker.cs"));
-        Assert.Contains("PrimaryButton.Ensure(row.choose)", staff);
-        Assert.DoesNotContain("PrimaryButton.Ensure(closeButton)", staff);
+        string staff = File.ReadAllText(Path.Combine(scripts, "Staff", "StaffPanel.cs"));
+        Assert.Contains("PrimaryButton.Ensure(hb.button)", staff);
+        Assert.DoesNotContain("PrimaryButton.Ensure(close", staff);
 
         string upgrade = File.ReadAllText(Path.Combine(scripts, "UI", "UpgradePopup.cs"));
         Assert.Contains("PrimaryButton.Ensure(upgradeButton)", upgrade);
@@ -195,6 +195,56 @@ public class LiveGameTests
 
         string result = File.ReadAllText(Path.Combine(scripts, "Guests", "GuestWaveResultPopup.cs"));
         Assert.Contains("PrimaryButton.Ensure(claim)", result);
+    }
+
+    [Fact]
+    public void Staff_MovedBetweenBuildings_RequestsServedAutomatically()
+    {
+        string root = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", ".."));
+        string scripts = Path.Combine(root, "Assets", "Scripts");
+
+        // Hráč už nevyberá zamestnanca k požiadavke - výber zamestnanca (StaffPicker) neexistuje.
+        Assert.False(File.Exists(Path.Combine(scripts, "Staff", "StaffPicker.cs")));
+
+        // Zamestnanci sa presúvajú medzi budovami a požiadavky preberajú automaticky.
+        string roster = File.ReadAllText(Path.Combine(scripts, "Staff", "StaffRoster.cs"));
+        Assert.Contains("public bool TryMove(Employee e, string label)", roster);
+        Assert.Contains("public bool CanMove(Employee e, string label, out string reason)", roster);
+
+        string services = File.ReadAllText(Path.Combine(scripts, "GuestServices", "GuestServiceManager.cs"));
+        Assert.Contains("public int AutoAssignWaiting()", services);
+
+        string drawer = File.ReadAllText(Path.Combine(scripts, "GuestServices", "GuestRequestDrawer.cs"));
+        Assert.DoesNotContain("AssignRequest(", drawer);
+        Assert.Contains("StaffBuildingButtons.OpenStaffPanel(", drawer);
+
+        // Tabuľka vpravo hore ukazuje kapacitu obsluhy budovy (zmení sa po presune zamestnanca).
+        string capacity = File.ReadAllText(Path.Combine(scripts, "Staff", "BuildingStaffCapacity.cs"));
+        Assert.Contains("CapacityInBuilding(c.label)", capacity);
+    }
+
+    [Fact]
+    public void Wave_WaitingCountsAfterAccept_RejectCosts10Coins_NoNeedsAtEnd()
+    {
+        string root = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", ".."));
+        string scripts = Path.Combine(root, "Assets", "Scripts");
+
+        // Pokuta za odmietnutie vlny.
+        string waves = File.ReadAllText(Path.Combine(scripts, "Guests", "GuestWaveManager.cs"));
+        Assert.Contains("public const int RejectPenaltyCoins = 10;", waves);
+
+        // Požiadavky vznikajú hneď, ale obsluha, čakanie a spokojnosť bežia až po prijatí vlny.
+        string services = File.ReadAllText(Path.Combine(scripts, "GuestServices", "GuestServiceManager.cs"));
+        Assert.Contains("waveManager.WaveAccepted += OnWaveAccepted;", services);
+        Assert.Contains("request.ResetWaitStart();", services);
+        Assert.Contains("|| !ServingActive)", services);
+
+        string satisfaction = File.ReadAllText(Path.Combine(scripts, "Guests", "GuestSatisfaction.cs"));
+        Assert.Contains("if (!ServingActive())", satisfaction);
+
+        // Na konci pobytu už nové požiadavky nevznikajú.
+        string generator = File.ReadAllText(Path.Combine(scripts, "Guests", "GuestNeedsGenerator.cs"));
+        Assert.Contains("if (StayEndingSoon())", generator);
     }
 
     [Fact]

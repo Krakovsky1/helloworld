@@ -22,7 +22,7 @@ public class GuestServiceUI : MonoBehaviour
 
     private readonly List<GameObject> createdRows = new List<GameObject>();
 
-    // Nový vzhľad požiadaviek: výsuvný panel zľava (portrét hosťa, želanie, PRIRADIŤ, počet nevybavených).
+    // Nový vzhľad požiadaviek: výsuvný panel zľava (portrét hosťa, želanie, PERSONÁL, počet nevybavených).
     [Header("Výsuvný panel požiadaviek")]
     [SerializeField] private bool useRequestDrawer = true;
     private GuestRequestDrawer drawer;
@@ -223,21 +223,23 @@ public class GuestServiceUI : MonoBehaviour
         }
         else
         {
-            // FR-14 / FR-15: obslúži zamestnanec budovy, ktorého hráč vyberie (StaffPicker).
-            assignButton.interactable = serviceManager.CanAssign(request);
-            if (assignButton.interactable)
+            // FR-14: hostí obsluhujú zamestnanci budov automaticky. Čakajúca požiadavka (nikto voľný)
+            // ponúkne otvorenie personálu budovy - tam hráč presunie alebo najme zamestnanca.
+            bool waitsForStaff = !serviceManager.CanAssign(request);
+            assignButton.interactable = StaffRoster.Instance != null || waitsForStaff == false;
+            if (waitsForStaff)
                 PrimaryButton.Ensure(assignButton);
             else
                 PrimaryButton.Clear(assignButton);
             if (buttonText != null)
-                GameTextBinding.Set(buttonText, "assign");
+                buttonText.text = StaffText.T("request_staff_btn", "PERSONÁL", "STAFF");
 
             assignButton.onClick.RemoveAllListeners();
             assignButton.onClick.AddListener(() =>
             {
                 if (StaffRoster.Instance != null)
                 {
-                    StaffPicker.Open(serviceManager, request);
+                    StaffBuildingButtons.OpenStaffPanel(StaffRoster.BuildingsFor(request.Type)[0]);
                     return;
                 }
 

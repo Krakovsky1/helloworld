@@ -4,6 +4,11 @@ using System.Collections;
 using System.Collections.Generic;
 using UnityEngine;
 
+// Požiadavky hostí a ich obsluha.
+// FR-14 (zjednodušené): hráč už nepriraďuje zamestnanca ku každej požiadavke. Požiadavku automaticky
+// prevezme voľný zamestnanec budovy, ktorá službu poskytuje (izba -> hotel, jedlo -> reštaurácia,
+// nápoj -> bar, relax -> bazén / wellness). Hráč ovplyvňuje obsluhu tým, koľko zamestnancov má v ktorej
+// budove (presun v paneli personálu). Hodnotenie hosťa stále závisí od času čakania na voľného zamestnanca.
 public class GuestServiceManager : MonoBehaviour
 {
     [Header("Nastavenie obsluhy")]
@@ -29,6 +34,13 @@ public class GuestServiceManager : MonoBehaviour
         public GuestNeeds Guest { get; private set; }
         public GuestNeed Need { get; private set; }
         public float CreatedAt { get; private set; }
+
+        // Čakanie sa počíta až od štartu vlny (prijatia) - požiadavky vzniknuté počas rozhodovania začnú od nuly.
+        public void ResetWaitStart()
+        {
+            CreatedAt = Time.time;
+            if (Need != null) Need.CreatedAt = Time.time;
+        }
         public int Stars { get; set; }
         public bool IsAssigned { get; set; }
         public int StaffRequired { get; private set; }
@@ -185,6 +197,7 @@ public class GuestServiceManager : MonoBehaviour
         _ = Roster;   // prihlásenie na zmeny personálu
         HookWaves();
         ReportServiceQueues();
+        RequestAutoAssign();
     }
 
     // ------------------------------------------------------------------
@@ -208,6 +221,46 @@ public class GuestServiceManager : MonoBehaviour
 
         waveManager.GuestStayFinished += OnGuestsLeaving;
         waveManager.WaveRejected += OnGuestsLeaving;
+        waveManager.WaveAccepted += OnWaveAccepted;
+    }
+
+    // Obsluha, čakanie a spokojnosť bežia až po prijatí vlny. Požiadavky môžu vznikať už skôr
+    // (hostia ich majú hneď po príchode), ale kým sa hráč rozhoduje, nikto ich neobsluhuje a nečakajú.
+    public bool ServingActive
+    {
+        get
+        {
+            HookWaves();
+            return waveManager == null || (waveManager.WaveDecisionMade && waveManager.IsWaveAccepted);
+        }
+    }
+
+    private void OnWaveAccepted(IReadOnlyList<GameObject> guests)
+    {
+        int reset = 0;
+        foreach (ServiceRequest request in activeRequests)
+        {
+            if (request != null && !request.IsAssigned)
+            {
+                request.ResetWaitStart();
+                reset++;
+            }
+        }
+        foreach (ServiceRequest request in pendingRequests)
+        {
+            if (request != null && !request.IsAssigned)
+            {
+                request.ResetWaitStart();
+                reset++;
+            }
+        }
+
+        if (reset > 0)
+            Debug.Log("Vlna prijatá: čakanie " + reset + " požiadaviek sa počíta od teraz.");
+
+        RequestAutoAssign();
+        ReportServiceQueues();
+        OnRequestsChanged?.Invoke();
     }
 
     private void OnGuestsLeaving(IReadOnlyList<GameObject> guests)
@@ -216,6 +269,7 @@ public class GuestServiceManager : MonoBehaviour
             return;
 
         int removed = 0;
+        var leaving = new HashSet<GuestNeeds>();
         foreach (GameObject guest in guests)
         {
             if (guest == null)
@@ -224,9 +278,18 @@ public class GuestServiceManager : MonoBehaviour
             GuestNeeds needs = guest.GetComponent<GuestNeeds>();
             if (needs == null)
                 needs = guest.GetComponentInChildren<GuestNeeds>(true);
-
-            removed += RemoveGuestRequests(needs);
+            if (needs != null)
+                leaving.Add(needs);
         }
+
+        // Rozbehnutá obsluha odchádzajúcich hostí sa dokončí hneď - personál je voľný ešte pred
+        // odchodom na loď (tabuľka kapacity vpravo hore už neukazuje vyťaženosť).
+        int finished = FinishRunningServices(request => request.Guest == null || leaving.Contains(request.Guest));
+        if (finished > 0)
+            Debug.Log("Hostia odchádzajú: dokončená rozbehnutá obsluha: " + finished + ".");
+
+        foreach (GuestNeeds needs in leaving)
+            removed += RemoveGuestRequests(needs);
 
         removed += RemoveRequestsOfMissingGuests();
 
@@ -290,6 +353,7 @@ public class GuestServiceManager : MonoBehaviour
             OnRequestsChanged?.Invoke();
         }
 
+        RequestAutoAssign();   // poistka - napr. po obnove uloženej hry
         ReportServiceQueues();
     }
 
@@ -333,10 +397,12 @@ public class GuestServiceManager : MonoBehaviour
         if (monitor == null)
             return;
 
-        monitor.ReportQueue(BottleneckService.Rooms, WaitingCount(GuestNeedType.Room));
-        monitor.ReportQueue(BottleneckService.Drinks, WaitingCount(GuestNeedType.Drink));
-        monitor.ReportQueue(BottleneckService.Food, WaitingCount(GuestNeedType.Food));
-        monitor.ReportQueue(BottleneckService.Relax, WaitingCount(GuestNeedType.Relax));
+        // Pred prijatím vlny sa nečaká - rad (a varovania o úzkom mieste) sa ešte nehlási.
+        bool serving = ServingActive;
+        monitor.ReportQueue(BottleneckService.Rooms, serving ? WaitingCount(GuestNeedType.Room) : 0);
+        monitor.ReportQueue(BottleneckService.Drinks, serving ? WaitingCount(GuestNeedType.Drink) : 0);
+        monitor.ReportQueue(BottleneckService.Food, serving ? WaitingCount(GuestNeedType.Food) : 0);
+        monitor.ReportQueue(BottleneckService.Relax, serving ? WaitingCount(GuestNeedType.Relax) : 0);
         monitor.ReportQueue(BottleneckService.OceanView, 0);
         ReportSeats(monitor, BottleneckService.Rooms, GuestNeedType.Room);
         ReportSeats(monitor, BottleneckService.Drinks, GuestNeedType.Drink);
@@ -417,7 +483,75 @@ public class GuestServiceManager : MonoBehaviour
     private void HandleStaffChanged()
     {
         PromotePendingRequests();
+        RequestAutoAssign();
         ReportServiceQueues();
+    }
+
+    // ------------------------------------------------------------------
+    // Automatická obsluha: čakajúce požiadavky (od najstaršej) prevezmú voľní zamestnanci.
+    // Beží na konci snímku (LateUpdate), aby obnova uloženej hry (FR-39) stihla najprv vrátiť
+    // rozbehnutú obsluhu a požiadavky sa nepriradili druhýkrát.
+    // ------------------------------------------------------------------
+
+    private bool autoAssignPending;
+    private bool autoAssigning;
+
+    private void RequestAutoAssign()
+    {
+        autoAssignPending = true;
+    }
+
+    private void LateUpdate()
+    {
+        if (!autoAssignPending)
+            return;
+
+        autoAssignPending = false;
+        AutoAssignWaiting();
+    }
+
+    /// <summary>Priradí voľných zamestnancov čakajúcim požiadavkám. Vráti počet priradených.</summary>
+    public int AutoAssignWaiting()
+    {
+        if (autoAssigning || (Roster == null && staffManager == null) || !ServingActive)
+            return 0;
+
+        autoAssigning = true;
+        int assigned = 0;
+        try
+        {
+            bool progress = true;
+            while (progress)
+            {
+                progress = false;
+
+                var waiting = new List<ServiceRequest>();
+                foreach (ServiceRequest request in activeRequests)
+                {
+                    if (request != null && !request.IsAssigned && request.Guest != null &&
+                        request.Need != null && !request.Need.IsCompleted)
+                        waiting.Add(request);
+                }
+                waiting.Sort((a, b) => a.CreatedAt.CompareTo(b.CreatedAt));   // kto čaká dlhšie, ide prvý
+
+                foreach (ServiceRequest request in waiting)
+                {
+                    if (!CanAssign(request))
+                        continue;
+                    if (AssignRequest(request, null))
+                    {
+                        assigned++;
+                        progress = true;   // priradenie mohlo zobraziť ďalšie požiadavky z frontu
+                    }
+                }
+            }
+        }
+        finally
+        {
+            autoAssigning = false;
+        }
+
+        return assigned;
     }
 
     public void RegisterGuest(GuestNeeds guest)
@@ -494,6 +628,7 @@ public class GuestServiceManager : MonoBehaviour
         }
 
         PromotePendingRequests();
+        RequestAutoAssign();
         OnRequestsChanged?.Invoke();
     }
 
@@ -584,13 +719,13 @@ public class GuestServiceManager : MonoBehaviour
                guest.GetComponentInChildren<VipGuestMarker>(true) != null;
     }
 
-    // Bez výberu zamestnanca: obslúži najlepší voľný zamestnanec budovy.
+    // Obslúži najlepší voľný zamestnanec budovy (volá automatická obsluha).
     public bool AssignRequest(ServiceRequest request)
     {
         return AssignRequest(request, null);
     }
 
-    // FR-14: hráč vybral konkrétneho zamestnanca budovy (StaffPicker).
+    // employee = konkrétny zamestnanec (null = najlepší voľný v budove).
     public bool AssignRequest(ServiceRequest request, StaffRoster.Employee employee)
     {
         if (request == null || request.IsAssigned)
@@ -745,6 +880,33 @@ public class GuestServiceManager : MonoBehaviour
     private IEnumerator CompleteService(ServiceRequest request, float duration)
     {
         yield return new WaitForSeconds(duration);
+        FinishService(request);
+    }
+
+    // Okamžite dokončí bežiacu obsluhu vybraných požiadaviek. Vráti počet dokončených.
+    private int FinishRunningServices(Predicate<ServiceRequest> match)
+    {
+        var done = new List<ServiceRequest>();
+        foreach (var pair in runningServices)
+        {
+            if (pair.Key != null && match(pair.Key))
+                done.Add(pair.Key);
+        }
+
+        foreach (ServiceRequest request in done)
+        {
+            if (runningServices.TryGetValue(request, out Coroutine routine) && routine != null)
+                StopCoroutine(routine);
+            FinishService(request);
+        }
+
+        return done.Count;
+    }
+
+    private void FinishService(ServiceRequest request)
+    {
+        if (request == null || !runningServices.ContainsKey(request))
+            return;
 
         if (request.Guest != null && request.Need != null)
         {
@@ -765,8 +927,9 @@ public class GuestServiceManager : MonoBehaviour
 
         Debug.Log("Sluzba " + request.Type + " dokoncena. Uvolneni zamestnanci: " + request.StaffRequired + ".");
 
-        // Uvolnilo sa miesto: zobrazime dalsiu cakajucu poziadavku.
+        // Uvolnilo sa miesto: zobrazime dalsiu cakajucu poziadavku a volny zamestnanec ju hned prevezme.
         PromotePendingRequests();
+        RequestAutoAssign();
         OnRequestsChanged?.Invoke();
     }
 
@@ -798,6 +961,7 @@ public class GuestServiceManager : MonoBehaviour
         {
             waveManager.GuestStayFinished -= OnGuestsLeaving;
             waveManager.WaveRejected -= OnGuestsLeaving;
+            waveManager.WaveAccepted -= OnWaveAccepted;
         }
     }
 }

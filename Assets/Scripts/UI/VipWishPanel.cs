@@ -199,8 +199,19 @@ public class VipWishPanel : MonoBehaviour
         if (list.States[index] != VipWishState.Missing)
             return;
 
-        int captured = index;
-        StaffPicker.OpenForWish(VipWishList.Service(list.Kinds[index]), employee => OnWishStaffChosen(captured, employee));
+        // Prianie splní najlepší voľný zamestnanec budovy (hráč už zamestnanca nevyberá, len ho presúva medzi budovami).
+        var service = VipWishList.Service(list.Kinds[index]);
+        var roster = StaffRoster.Instance;
+        var employee = roster != null ? roster.BestFreeFor(service) : null;
+        if (employee == null)
+        {
+            noticeText = UiText.T("vip_wish_no_free", "{0}: nikto nie je voľný – presuň sem zamestnanca v paneli personálu.",
+                                  "{0}: nobody is free – move an employee here in the staff panel.", WaveReport.ServiceName(service));
+            Refresh();
+            return;
+        }
+
+        OnWishStaffChosen(index, employee);
     }
 
     void OnWishStaffChosen(int index, StaffRoster.Employee employee)

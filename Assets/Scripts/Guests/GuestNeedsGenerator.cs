@@ -13,6 +13,11 @@ public class GuestNeedsGenerator : MonoBehaviour
     [SerializeField] private float vipMinIntervalSeconds = 15f;
     [SerializeField] private float vipMaxIntervalSeconds = 35f;
 
+    // Na konci pobytu už nové požiadavky nevznikajú - personál stihne dokončiť rozbehnuté
+    // (obsluha trvá 15 s, takže 20 s pred koncom je posledná šanca na novú požiadavku).
+    [Header("Koniec pobytu")]
+    [SerializeField] private float noNewNeedsBeforeEndSeconds = 20f;
+
     [Header("VIP special needs")]
     [Range(0f, 1f)]
     [SerializeField] private float vipDoubleNeedChance = 0.6f;
@@ -110,6 +115,9 @@ public class GuestNeedsGenerator : MonoBehaviour
         if (guestNeeds == null || availableNeeds.Length == 0)
             return;
 
+        if (StayEndingSoon())
+            return;
+
         // VIP má častejšie viacero potrieb naraz.
         // Každá potreba sa pridá samostatne, takže GuestServiceManager
         // vytvorí samostatnú požiadavku pre každú službu.
@@ -133,6 +141,19 @@ public class GuestNeedsGenerator : MonoBehaviour
 
         GuestNeedType selectedNeed = possible[Random.Range(0, possible.Count)];
         guestNeeds.AddNeed(selectedNeed);
+    }
+
+    static GuestStayTimer stayTimer;
+
+    // Pobyt hostí končí o menej ako noNewNeedsBeforeEndSeconds -> nová požiadavka by sa už nestihla vybaviť.
+    private bool StayEndingSoon()
+    {
+        if (stayTimer == null)
+            stayTimer = FindAnyObjectByType<GuestStayTimer>(FindObjectsInactive.Include);
+        if (stayTimer == null || !stayTimer.IsRunning || stayTimer.IsCooldown)
+            return false;
+
+        return stayTimer.RemainingTime <= noNewNeedsBeforeEndSeconds;
     }
 
     // Dá sa potreba splniť? Musí byť postavená aspoň jedna budova, ktorá ju obsluhuje

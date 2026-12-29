@@ -1,7 +1,7 @@
 using UnityEngine;
 using UnityEngine.UI;
 
-// Spoločné pomocné funkcie pre UI personálu (StaffPanel, StaffPicker) - všetko sa stavia v kóde.
+// Spoločné pomocné funkcie pre UI personálu (StaffPanel) - všetko sa stavia v kóde.
 public static class StaffUi
 {
     public static GameObject CreateUi(string name, Transform parent)
