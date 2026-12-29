@@ -17,6 +17,10 @@ public static class GuestSatisfaction
         if (needs == null || needs.Needs.Count == 0)
             return NoNeeds;
 
+        // Kým sa hráč o vlne rozhoduje, hostia nečakajú - spokojnosť sa počíta až od prijatia vlny.
+        if (!ServingActive())
+            return NoNeeds;
+
         float sum = 0f;
         int count = 0;
         foreach (GuestNeed need in needs.Needs)
@@ -69,6 +73,17 @@ public static class GuestSatisfaction
 
     static int cacheFrame = -1;
     static GuestServiceManager cachedServices;
+
+    static bool ServingActive()
+    {
+        if (cacheFrame != Time.frameCount)
+        {
+            cacheFrame = Time.frameCount;
+            cachedServices = UnityEngine.Object.FindAnyObjectByType<GuestServiceManager>();
+        }
+
+        return cachedServices == null || cachedServices.ServingActive;
+    }
 
     public static bool TryMap(GuestNeedType type, out BottleneckService service)
     {

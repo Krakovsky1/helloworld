@@ -34,6 +34,13 @@ public class GuestServiceManager : MonoBehaviour
         public GuestNeeds Guest { get; private set; }
         public GuestNeed Need { get; private set; }
         public float CreatedAt { get; private set; }
+
+        // Čakanie sa počíta až od štartu vlny (prijatia) - požiadavky vzniknuté počas rozhodovania začnú od nuly.
+        public void ResetWaitStart()
+        {
+            CreatedAt = Time.time;
+            if (Need != null) Need.CreatedAt = Time.time;
+        }
         public int Stars { get; set; }
         public bool IsAssigned { get; set; }
         public int StaffRequired { get; private set; }
@@ -214,6 +221,46 @@ public class GuestServiceManager : MonoBehaviour
 
         waveManager.GuestStayFinished += OnGuestsLeaving;
         waveManager.WaveRejected += OnGuestsLeaving;
+        waveManager.WaveAccepted += OnWaveAccepted;
+    }
+
+    // Obsluha, čakanie a spokojnosť bežia až po prijatí vlny. Požiadavky môžu vznikať už skôr
+    // (hostia ich majú hneď po príchode), ale kým sa hráč rozhoduje, nikto ich neobsluhuje a nečakajú.
+    public bool ServingActive
+    {
+        get
+        {
+            HookWaves();
+            return waveManager == null || (waveManager.WaveDecisionMade && waveManager.IsWaveAccepted);
+        }
+    }
+
+    private void OnWaveAccepted(IReadOnlyList<GameObject> guests)
+    {
+        int reset = 0;
+        foreach (ServiceRequest request in activeRequests)
+        {
+            if (request != null && !request.IsAssigned)
+            {
+                request.ResetWaitStart();
+                reset++;
+            }
+        }
+        foreach (ServiceRequest request in pendingRequests)
+        {
+            if (request != null && !request.IsAssigned)
+            {
+                request.ResetWaitStart();
+                reset++;
+            }
+        }
+
+        if (reset > 0)
+            Debug.Log("Vlna prijatá: čakanie " + reset + " požiadaviek sa počíta od teraz.");
+
+        RequestAutoAssign();
+        ReportServiceQueues();
+        OnRequestsChanged?.Invoke();
     }
 
     private void OnGuestsLeaving(IReadOnlyList<GameObject> guests)
@@ -222,6 +269,7 @@ public class GuestServiceManager : MonoBehaviour
             return;
 
         int removed = 0;
+        var leaving = new HashSet<GuestNeeds>();
         foreach (GameObject guest in guests)
         {
             if (guest == null)
@@ -230,9 +278,18 @@ public class GuestServiceManager : MonoBehaviour
             GuestNeeds needs = guest.GetComponent<GuestNeeds>();
             if (needs == null)
                 needs = guest.GetComponentInChildren<GuestNeeds>(true);
-
-            removed += RemoveGuestRequests(needs);
+            if (needs != null)
+                leaving.Add(needs);
         }
+
+        // Rozbehnutá obsluha odchádzajúcich hostí sa dokončí hneď - personál je voľný ešte pred
+        // odchodom na loď (tabuľka kapacity vpravo hore už neukazuje vyťaženosť).
+        int finished = FinishRunningServices(request => request.Guest == null || leaving.Contains(request.Guest));
+        if (finished > 0)
+            Debug.Log("Hostia odchádzajú: dokončená rozbehnutá obsluha: " + finished + ".");
+
+        foreach (GuestNeeds needs in leaving)
+            removed += RemoveGuestRequests(needs);
 
         removed += RemoveRequestsOfMissingGuests();
 
@@ -340,10 +397,12 @@ public class GuestServiceManager : MonoBehaviour
         if (monitor == null)
             return;
 
-        monitor.ReportQueue(BottleneckService.Rooms, WaitingCount(GuestNeedType.Room));
-        monitor.ReportQueue(BottleneckService.Drinks, WaitingCount(GuestNeedType.Drink));
-        monitor.ReportQueue(BottleneckService.Food, WaitingCount(GuestNeedType.Food));
-        monitor.ReportQueue(BottleneckService.Relax, WaitingCount(GuestNeedType.Relax));
+        // Pred prijatím vlny sa nečaká - rad (a varovania o úzkom mieste) sa ešte nehlási.
+        bool serving = ServingActive;
+        monitor.ReportQueue(BottleneckService.Rooms, serving ? WaitingCount(GuestNeedType.Room) : 0);
+        monitor.ReportQueue(BottleneckService.Drinks, serving ? WaitingCount(GuestNeedType.Drink) : 0);
+        monitor.ReportQueue(BottleneckService.Food, serving ? WaitingCount(GuestNeedType.Food) : 0);
+        monitor.ReportQueue(BottleneckService.Relax, serving ? WaitingCount(GuestNeedType.Relax) : 0);
         monitor.ReportQueue(BottleneckService.OceanView, 0);
         ReportSeats(monitor, BottleneckService.Rooms, GuestNeedType.Room);
         ReportSeats(monitor, BottleneckService.Drinks, GuestNeedType.Drink);
@@ -454,7 +513,7 @@ public class GuestServiceManager : MonoBehaviour
     /// <summary>Priradí voľných zamestnancov čakajúcim požiadavkám. Vráti počet priradených.</summary>
     public int AutoAssignWaiting()
     {
-        if (autoAssigning || (Roster == null && staffManager == null))
+        if (autoAssigning || (Roster == null && staffManager == null) || !ServingActive)
             return 0;
 
         autoAssigning = true;
@@ -821,6 +880,33 @@ public class GuestServiceManager : MonoBehaviour
     private IEnumerator CompleteService(ServiceRequest request, float duration)
     {
         yield return new WaitForSeconds(duration);
+        FinishService(request);
+    }
+
+    // Okamžite dokončí bežiacu obsluhu vybraných požiadaviek. Vráti počet dokončených.
+    private int FinishRunningServices(Predicate<ServiceRequest> match)
+    {
+        var done = new List<ServiceRequest>();
+        foreach (var pair in runningServices)
+        {
+            if (pair.Key != null && match(pair.Key))
+                done.Add(pair.Key);
+        }
+
+        foreach (ServiceRequest request in done)
+        {
+            if (runningServices.TryGetValue(request, out Coroutine routine) && routine != null)
+                StopCoroutine(routine);
+            FinishService(request);
+        }
+
+        return done.Count;
+    }
+
+    private void FinishService(ServiceRequest request)
+    {
+        if (request == null || !runningServices.ContainsKey(request))
+            return;
 
         if (request.Guest != null && request.Need != null)
         {
@@ -875,6 +961,7 @@ public class GuestServiceManager : MonoBehaviour
         {
             waveManager.GuestStayFinished -= OnGuestsLeaving;
             waveManager.WaveRejected -= OnGuestsLeaving;
+            waveManager.WaveAccepted -= OnWaveAccepted;
         }
     }
 }

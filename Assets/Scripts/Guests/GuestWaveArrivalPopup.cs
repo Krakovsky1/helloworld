@@ -210,7 +210,7 @@ public class GuestWaveArrivalPopup : MonoBehaviour
         var viewRect = (RectTransform)view.transform;
         viewRect.anchorMin = new Vector2(0f, 0f);
         viewRect.anchorMax = new Vector2(1f, 1f);
-        viewRect.offsetMin = new Vector2(20f, 96f);
+        viewRect.offsetMin = new Vector2(20f, 106f);   // pod zoznamom sú tlačidlá ODMIETNUŤ / PRIJAŤ
         viewRect.offsetMax = new Vector2(-20f, -112f);
         view.AddComponent<RectMask2D>();
         var viewBg = view.AddComponent<Image>();
@@ -241,16 +241,50 @@ public class GuestWaveArrivalPopup : MonoBehaviour
         scroll.movementType = ScrollRect.MovementType.Clamped;
         scroll.scrollSensitivity = 30f;
 
-        // ODMIETNUŤ / PRIJAŤ
+        // ODMIETNUŤ / PRIJAŤ (pri odmietnutí aj pokuta: -10 + minca)
+        const float ButtonWidth = 220f, ButtonHeight = 80f, ButtonY = -PanelHeight + 56f;
         rejectButton = StaffUi.CreateButton(panel, "Reject", "", RedSprite(),
-            new Vector2(-110f, -PanelHeight + 52f), new Vector2(200f, 60f), 24, out _, out var rejectText);
-        StaffUi.FitText(rejectText, 14, 12f, 8f);
+            new Vector2(-120f, ButtonY), new Vector2(ButtonWidth, ButtonHeight), 26, out _, out var rejectText);
+        // nápis v hornej časti tlačidla, pod ním pokuta
+        var rejectRect = rejectText.rectTransform;
+        rejectRect.offsetMin = new Vector2(12f, 32f);
+        rejectRect.offsetMax = new Vector2(-12f, -6f);
+        StaffUi.FitText(rejectText, 16);
         GameTextView.Set(rejectText, () => StaffText.T("arrival_reject", "ODMIETNUŤ", "REJECT"));
+
+        // "-10" + minca v jednom riadku, vycentrované podľa skutočnej šírky textu (HorizontalLayoutGroup)
+        var penaltyRow = StaffUi.CreateUi("Penalty", rejectButton.transform);
+        StaffUi.Place(penaltyRow, new Vector2(0f, -56f), new Vector2(ButtonWidth - 24f, 30f));
+        var rowLayout = penaltyRow.AddComponent<HorizontalLayoutGroup>();
+        rowLayout.childAlignment = TextAnchor.MiddleCenter;
+        rowLayout.spacing = 6f;
+        rowLayout.childControlWidth = true;
+        rowLayout.childControlHeight = true;
+        rowLayout.childForceExpandWidth = false;
+        rowLayout.childForceExpandHeight = false;
+
+        var penaltyGo = StaffUi.CreateUi("Amount", penaltyRow.transform);
+        var penalty = penaltyGo.AddComponent<Text>();
+        StaffUi.SetupText(penalty, 24, Color.white, TextAnchor.MiddleCenter);
+        StaffUi.AddOutline(penaltyGo, 1.4f);
+        penalty.horizontalOverflow = HorizontalWrapMode.Overflow;
+        penalty.text = "-" + GuestWaveManager.RejectPenaltyCoins;
+        penalty.fontStyle = FontStyle.Bold;
+
+        var coinGo = StaffUi.CreateUi("Coin", penaltyRow.transform);
+        var coinSize = coinGo.AddComponent<LayoutElement>();
+        coinSize.preferredWidth = coinSize.minWidth = 28f;
+        coinSize.preferredHeight = coinSize.minHeight = 28f;
+        var coin = coinGo.AddComponent<Image>();
+        coin.sprite = Resources.Load<Sprite>("UI/Icons/coin");
+        coin.preserveAspect = true;
+        coin.raycastTarget = false;
+        coinGo.SetActive(coin.sprite != null);
         rejectButton.onClick.AddListener(() => onReject?.Invoke());
 
         acceptButton = StaffUi.CreateButton(panel, "Accept", "", StaffUiSprites.Green,
-            new Vector2(110f, -PanelHeight + 52f), new Vector2(200f, 60f), 24, out _, out var acceptText);
-        StaffUi.FitText(acceptText, 14, 12f, 8f);
+            new Vector2(120f, ButtonY), new Vector2(ButtonWidth, ButtonHeight), 28, out _, out var acceptText);
+        StaffUi.FitText(acceptText, 16, 12f, 8f);
         GameTextView.Set(acceptText, () => StaffText.T("arrival_accept", "PRIJAŤ", "ACCEPT"));
         acceptButton.onClick.AddListener(() => onAccept?.Invoke());
 

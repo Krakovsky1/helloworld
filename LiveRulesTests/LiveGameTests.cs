@@ -224,6 +224,30 @@ public class LiveGameTests
     }
 
     [Fact]
+    public void Wave_WaitingCountsAfterAccept_RejectCosts10Coins_NoNeedsAtEnd()
+    {
+        string root = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", ".."));
+        string scripts = Path.Combine(root, "Assets", "Scripts");
+
+        // Pokuta za odmietnutie vlny.
+        string waves = File.ReadAllText(Path.Combine(scripts, "Guests", "GuestWaveManager.cs"));
+        Assert.Contains("public const int RejectPenaltyCoins = 10;", waves);
+
+        // Požiadavky vznikajú hneď, ale obsluha, čakanie a spokojnosť bežia až po prijatí vlny.
+        string services = File.ReadAllText(Path.Combine(scripts, "GuestServices", "GuestServiceManager.cs"));
+        Assert.Contains("waveManager.WaveAccepted += OnWaveAccepted;", services);
+        Assert.Contains("request.ResetWaitStart();", services);
+        Assert.Contains("|| !ServingActive)", services);
+
+        string satisfaction = File.ReadAllText(Path.Combine(scripts, "Guests", "GuestSatisfaction.cs"));
+        Assert.Contains("if (!ServingActive())", satisfaction);
+
+        // Na konci pobytu už nové požiadavky nevznikajú.
+        string generator = File.ReadAllText(Path.Combine(scripts, "Guests", "GuestNeedsGenerator.cs"));
+        Assert.Contains("if (StayEndingSoon())", generator);
+    }
+
+    [Fact]
     public void FiveStarsWithoutPayment()
     {
         int coins = 200;

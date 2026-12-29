@@ -197,8 +197,8 @@ public class WaveReport : MonoBehaviour
         bool rejected = report != null && report.hasData && !report.accepted;
         if (rejected)
         {
-            lines.Add(UiText.T("why_rejected", "Vlnu si odmietol – za odmietnutých hostí sa odmena nevypláca.",
-                "You rejected the wave – rejected guests give no reward."));
+            lines.Add(UiText.T("why_rejected2", "Vlnu si odmietol – za odmietnutých hostí sa odmena nevypláca a odmietnutie stojí {0} mincí.",
+                "You rejected the wave – rejected guests give no reward and rejecting costs {0} coins.", GuestWaveManager.RejectPenaltyCoins));
             return Join(lines);
         }
 

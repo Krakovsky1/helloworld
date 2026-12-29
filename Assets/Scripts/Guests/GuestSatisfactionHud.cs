@@ -105,7 +105,9 @@ public class GuestSatisfactionHud : MonoBehaviour
         if (wave == null)
             wave = FindAnyObjectByType<GuestWaveManager>();
 
-        bool hasGuests = wave != null && wave.CurrentWaveGuests.Count > 0;
+        // Odmietnutá vlna: hostia len odchádzajú na loď, ich spokojnosť sa nepočíta (zobrazí sa "—").
+        bool rejected = wave != null && wave.WaveDecisionMade && !wave.IsWaveAccepted;
+        bool hasGuests = wave != null && wave.CurrentWaveGuests.Count > 0 && !rejected;
         if (!hasGuests)
         {
             satisfactionValue.text = "—";
