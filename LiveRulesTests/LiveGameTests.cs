@@ -319,6 +319,11 @@ public class LiveGameTests
         string generatorSrc = File.ReadAllText(Path.Combine(guests, "GuestNeedsGenerator.cs"));
         Assert.Contains("if (DeferUntilArrival)", generatorSrc);
         Assert.Contains("CommitPendingHere(guest, visit);", visits);
+
+        // Hosťa obsluhuje personál budovy, v ktorej je; bazén aj wellness sa striedajú podľa voľného personálu.
+        string servicesSrc = File.ReadAllText(Path.Combine(root, "Assets", "Scripts", "GuestServices", "GuestServiceManager.cs"));
+        Assert.Contains("string building = GuestBuilding(request);", servicesSrc);
+        Assert.Contains("string alt = AlternativeBuilding(guest, visit);", visits);
         Assert.Contains("StartVisits(guest, visit);", waves);
         string departure = File.ReadAllText(Path.Combine(guests, "GuestWaveManager.Departure.cs"));
         Assert.Contains("BestDepartureJoin(pos, path, landEnd, nav)", departure);

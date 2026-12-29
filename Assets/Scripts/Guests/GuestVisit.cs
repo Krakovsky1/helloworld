@@ -17,6 +17,9 @@ public class GuestVisit : MonoBehaviour
     // Hosť práve prechádza medzi budovami.
     public bool Moving { get; internal set; }
 
+    // Budova, ku ktorej hosť práve ide (null = nikam).
+    public string Heading { get; internal set; }
+
     // Hosť odchádza na loď - rozbehnutý presun sa preruší.
     public bool Leaving { get; internal set; }
 

@@ -123,15 +123,50 @@ public partial class GuestWaveManager
                         return req.MainServer.building;
         }
 
-        // Inak do najbližšej budovy daného druhu.
+        if (candidates.Count == 1) return candidates[0];
+
+        // Viac budov (Relax: bazén aj wellness): kde má personál viac voľných miest a je menej hostí,
+        // pri zhode náhodne - aby sa používali obe budovy, nie stále tá bližšia.
+        var roster = StaffRoster.Instance;
         string best = candidates[0];
-        float bestD = float.MaxValue;
+        float bestScore = float.MinValue;
         foreach (var label in candidates)
         {
-            float d = Vector3.Distance(guest.transform.position, BuildingObject(label).transform.position);
-            if (d < bestD) { bestD = d; best = label; }
+            float score = (roster != null ? roster.FreeSlotsInBuilding(label) : 0) - GuestsAt(label) + Random.value * 0.9f;
+            if (score > bestScore) { bestScore = score; best = label; }
         }
         return best;
+    }
+
+    // Koľko hostí vlny je v budove, čaká pred ňou alebo k nej ide.
+    int GuestsAt(string label)
+    {
+        int n = 0;
+        foreach (var g in currentWaveGuests)
+        {
+            var v = g != null ? g.GetComponent<GuestVisit>() : null;
+            if (v != null && (v.Heading == label || (v.Heading == null && v.Building == label))) n++;
+        }
+        return n;
+    }
+
+    // Hosť čaká pred budovou a iná budova tej istej služby (bazén / wellness) má voľný personál -> pôjde tam.
+    string AlternativeBuilding(GameObject guest, GuestVisit visit)
+    {
+        var needs = guest.GetComponent<GuestNeeds>();
+        var roster = StaffRoster.Instance;
+        if (needs == null || roster == null) return null;
+
+        GuestNeed need = null;
+        foreach (var n in needs.Needs)
+            if (n != null && !n.IsCompleted) { need = n; break; }
+        if (need == null) return null;
+
+        int required = guest.GetComponent<VipGuestMarker>() != null ? 2 : 1;
+        foreach (var label in StaffRoster.BuildingsFor(need.Type))
+            if (label != visit.Building && BuildingObject(label) != null && roster.FreeSlotsInBuilding(label) >= required)
+                return label;
+        return null;
     }
 
     // Budova pre prvú (vopred vybranú) požiadavku hosťa - kam ide z móla. Požiadavka ešte nevznikla.
@@ -444,6 +479,17 @@ public partial class GuestWaveManager
                 if (!mustWait) visit.WaitSince = -1f;
                 else if (visit.WaitSince < 0f) visit.WaitSince = Time.time;
 
+                // Čaká už chvíľu a v inej budove tej istej služby je voľno -> presunie sa tam.
+                if (mustWait && visit.Waiting && Time.time - visit.WaitSince >= 2f && Time.time >= visit.RetryAt)
+                {
+                    string alt = AlternativeBuilding(guest, visit);
+                    if (alt != null)
+                    {
+                        yield return MoveToBuilding(guest, visit, alt);
+                        continue;
+                    }
+                }
+
                 if (mustWait && visit.Inside && Time.time - visit.WaitSince >= waitOutsideAfter)
                 {
                     yield return StepOutToWait(guest, visit);
@@ -631,6 +677,7 @@ public partial class GuestWaveManager
         }
 
         visit.Moving = true;
+        visit.Heading = target;
         visit.WaitSince = -1f;
 
         if (wasWaiting)
@@ -657,6 +704,7 @@ public partial class GuestWaveManager
             yield return ArriveAtBuilding(guest, visit, target, to, visit.Speed);
         }
 
+        visit.Heading = null;
         visit.Moving = false;
     }
 

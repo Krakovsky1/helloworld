@@ -410,12 +410,19 @@ public class StaffRoster : MonoBehaviour
     /// u ostatných z tej istej služby (od najlepšieho). Buď všetko, alebo nič.
     /// Do "servers" pridá jednu položku za každé obsadené miesto.
     /// </summary>
-    public bool TryReserve(GuestNeedType type, Employee preferred, int slots, List<Employee> servers)
+    /// onlyBuilding = len zamestnanci tejto budovy (SCRUM-102: hosťa obsluhuje budova, v ktorej je).
+    public bool TryReserve(GuestNeedType type, Employee preferred, int slots, List<Employee> servers, string onlyBuilding = null)
     {
         slots = Mathf.Max(1, slots);
-        if (FreeSlotsFor(type) < slots) return false;
 
         var group = EmployeesFor(type);
+        if (!string.IsNullOrEmpty(onlyBuilding))
+            group.RemoveAll(e => e.building != onlyBuilding);
+
+        int free = 0;
+        foreach (var e in group) free += e.FreeSlots;
+        if (free < slots) return false;
+
         if (preferred != null && !group.Contains(preferred)) return false;
         if (preferred != null && preferred.FreeSlots <= 0) return false;
 
