@@ -1,4 +1,5 @@
 using System.Collections;
+using System.Collections.Generic;
 using UnityEngine;
 
 [RequireComponent(typeof(GuestNeeds))]
@@ -45,8 +46,8 @@ public class GuestNeedsGenerator : MonoBehaviour
         guestNeeds = GetComponent<GuestNeeds>();
     }
 
-    // Volá sa až v momente, keď je hosť ubytovaný.
-    // Generátor sa nespúšťa automaticky pri vytvorení hosťa na móle.
+    // Volá sa až v momente, keď hosť po príchode z móla vojde do prvej budovy (SCRUM-102: do budovy
+    // podľa vopred vybranej prvej požiadavky - PlanFirstNeed). Generátor sa nespúšťa pri vytvorení hosťa na móle.
     public void StartGenerating()
     {
         if (generationRoutine != null)
@@ -71,6 +72,8 @@ public class GuestNeedsGenerator : MonoBehaviour
 
     public void StopGenerating()
     {
+        pendingNeeds.Clear();
+
         if (generationRoutine == null)
             return;
 
@@ -110,13 +113,87 @@ public class GuestNeedsGenerator : MonoBehaviour
                GetComponentInParent<VipGuestMarker>() != null;
     }
 
+    // SCRUM-102: prvá požiadavka sa vyberie vopred (hosť podľa nej ide z móla do budovy),
+    // ale do hry sa pridá až po príchode do budovy (StartGenerating) - až vtedy zaberie kapacitu.
+    private List<GuestNeedType> plannedNeeds;
+
+    public GuestNeedType? PlanFirstNeed()
+    {
+        if (guestNeeds == null)
+            guestNeeds = GetComponent<GuestNeeds>();
+
+        if (plannedNeeds == null)
+            plannedNeeds = PickNeeds();
+
+        return plannedNeeds.Count > 0 ? plannedNeeds[0] : (GuestNeedType?)null;
+    }
+
     private void GenerateRandomNeed()
     {
         if (guestNeeds == null || availableNeeds.Length == 0)
+        {
+            plannedNeeds = null;
             return;
+        }
 
-        if (StayEndingSoon())
+        List<GuestNeedType> picked = plannedNeeds ?? PickNeeds();
+        plannedNeeds = null;
+
+        if (picked.Count > 1)
+            Debug.Log($"VIP {gameObject.name} dostal súčasne potreby {string.Join(" + ", picked)}.");
+
+        if (DeferUntilArrival)
+        {
+            // Hosť najprv dôjde do príslušnej budovy, požiadavka vznikne až tam (CommitPending).
+            pendingNeeds.AddRange(picked);
             return;
+        }
+
+        foreach (GuestNeedType type in picked)
+            guestNeeds.AddNeed(type);
+    }
+
+    // SCRUM-102: ďalšie požiadavky vzniknú až v budove, ktorá ich obsluhuje - kým k nej hosť nedôjde,
+    // požiadavka nie je v zozname, nezaberá kapacitu a nepočíta sa čakanie ani spokojnosť.
+    public bool DeferUntilArrival { get; set; }
+
+    private readonly List<GuestNeedType> pendingNeeds = new List<GuestNeedType>();
+
+    // Vybrané požiadavky, ku ktorým hosť ešte len ide.
+    public IReadOnlyList<GuestNeedType> PendingNeeds => pendingNeeds;
+
+    // Pridá odložené požiadavky, pre ktoré platí podmienka (napr. "obsluhuje ich budova, v ktorej hosť je").
+    public int CommitPending(System.Predicate<GuestNeedType> match)
+    {
+        if (guestNeeds == null)
+            guestNeeds = GetComponent<GuestNeeds>();
+
+        // Hosť došiel tesne pred koncom pobytu - požiadavka by sa už nestihla vybaviť.
+        if (StayEndingSoon())
+        {
+            pendingNeeds.Clear();
+            return 0;
+        }
+
+        int added = 0;
+        for (int i = 0; i < pendingNeeds.Count; i++)
+        {
+            if (match != null && !match(pendingNeeds[i])) continue;
+            guestNeeds.AddNeed(pendingNeeds[i]);
+            pendingNeeds.RemoveAt(i);
+            i--;
+            added++;
+        }
+        return added;
+    }
+
+    // Ktoré potreby hosť dostane (zatiaľ ich nepridáva).
+    private List<GuestNeedType> PickNeeds()
+    {
+        var result = new List<GuestNeedType>();
+
+        if (availableNeeds.Length == 0 || StayEndingSoon())
+            return result;
 
         // VIP má častejšie viacero potrieb naraz.
         // Každá potreba sa pridá samostatne, takže GuestServiceManager
@@ -124,23 +201,19 @@ public class GuestNeedsGenerator : MonoBehaviour
         if (IsVipGuest() && Random.value < vipDoubleNeedChance &&
             CanBeServed(GuestNeedType.Food) && CanBeServed(GuestNeedType.Drink))
         {
-            guestNeeds.AddNeed(GuestNeedType.Food);
-            guestNeeds.AddNeed(GuestNeedType.Drink);
-
-            Debug.Log($"VIP {gameObject.name} dostal súčasne potreby Food + Drink.");
-            return;
+            result.Add(GuestNeedType.Food);
+            result.Add(GuestNeedType.Drink);
+            return result;
         }
 
         // Len potreby, ktoré sa dajú splniť - napr. Relax až keď je postavený bazén alebo wellness.
-        var possible = new System.Collections.Generic.List<GuestNeedType>();
+        var possible = new List<GuestNeedType>();
         foreach (GuestNeedType type in availableNeeds)
             if (CanBeServed(type)) possible.Add(type);
 
-        if (possible.Count == 0)
-            return;
-
-        GuestNeedType selectedNeed = possible[Random.Range(0, possible.Count)];
-        guestNeeds.AddNeed(selectedNeed);
+        if (possible.Count > 0)
+            result.Add(possible[Random.Range(0, possible.Count)]);
+        return result;
     }
 
     static GuestStayTimer stayTimer;

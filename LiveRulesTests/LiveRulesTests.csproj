@@ -20,6 +20,7 @@
     <Compile Include="..\Assets\Scripts\Guests\GuestNeedType.cs" />
     <Compile Include="..\Assets\Scripts\VIP\VipWishes.cs" />
     <Compile Include="..\Assets\Scripts\Save\SaveData.cs" />
+    <Compile Include="..\Assets\Scripts\Guests\WalkGrid.cs" />
     <Compile Include="LiveGameTests.cs" />
     <Compile Include="UnityStub.cs" />
   </ItemGroup>

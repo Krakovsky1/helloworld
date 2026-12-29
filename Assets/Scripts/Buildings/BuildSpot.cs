@@ -80,6 +80,9 @@ public abstract class BuildSpot : MonoBehaviour
     Camera cam;
     GameObject model;
 
+    // SCRUM-102: aktuálny model budovy (null = nepostavená) - hostia k nemu chodia (vchod, prekážka).
+    public GameObject Model => model;
+
     RectTransform icon;
 
     // Ikonka nad budovou (+ / P / W) - napr. aby sa vedľa nej dala zarovnať ikonka personálu.

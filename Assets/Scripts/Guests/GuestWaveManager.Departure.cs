@@ -213,31 +213,64 @@ public partial class GuestWaveManager
         float speed = guestSpeed * Random.Range(0.9f, 1.1f);
         float offset = Random.Range(-0.08f, 0.08f);
 
+        // SCRUM-102: rozbehnutý presun medzi budovami sa preruší (hosť dokončí najviac vstup/výstup z dverí).
+        var visit = guest.GetComponent<GuestVisit>();
+        if (visit != null)
+        {
+            visit.Leaving = true;
+            float waited = 0f;
+            while (visit.Moving && waited < 3f)
+            {
+                waited += Time.deltaTime;
+                yield return null;
+            }
+            speed = visit.Speed > 0f ? visit.Speed : speed;
+
+            // Čakal pred budovou na obsluhu -> uvoľní miesto v rade a ide rovno odtiaľ.
+            ReleaseWaitingSpot(visit);
+        }
+
         if (anim != null)
             anim.state = CharState.Walk;
 
-        // Výstup z hotela: dvere -> pred dvere (hosť sa zväčší) -> vstup na podložku.
-        var hotel = upgrades != null ? upgrades.GetBuilding(hotelLabel) : null;
+        // Výstup z budovy, v ktorej mal hosť poslednú požiadavku: dvere -> pred dvere (hosť sa zväčší) -> pred budovu.
+        // Hosť, ktorý bol práve na ceste medzi budovami, ide rovno z miesta, kde stojí.
+        string fromBuilding = visit == null ? hotelLabel : (visit.Inside ? visit.Building : null);
         Vector3 pos = guest.transform.position;
+        Door exit;
 
-        if (hotel != null)
+        if (fromBuilding != null && TryGetDoor(fromBuilding, out exit))
         {
-            var h = hotel.transform;
-            Vector3 door = h.TransformPoint(hotelDoorLocal);
-            Vector3 front = h.TransformPoint(hotelFrontLocal);
-            Vector3 entry = h.TransformPoint(hotelEntryLocal);
-
-            yield return WalkScaled(guest.transform, door, front, speed, 0f, guestScale);
-            yield return WalkSegment(guest.transform, front, entry, speed);
-            pos = entry;
+            yield return WalkScaled(guest.transform, exit.door, exit.front, speed, 0f, guestScale);
+            yield return WalkSegment(guest.transform, exit.front, exit.entry, speed);
+            pos = exit.entry;
         }
         else
         {
             guest.transform.localScale = Vector3.one * guestScale;
         }
 
+        if (visit != null)
+            visit.Inside = false;
+
+        // Po ostrove k trase na mólo (obchádza budovy a prekážky), napojí sa tam, kde je cesta k lodi najkratšia.
+        int first = 0;
+        var nav = Nav();
+        if (nav != null)
+        {
+            int landEnd = LandEndIndex(path, nav);
+            int join = landEnd >= 0 ? BestDepartureJoin(pos, path, landEnd, nav) : -1;
+            var route = new List<Vector3>();
+            if (join >= 0 && nav.FindPath(pos, Offset(path, join, offset), route))
+            {
+                yield return WalkNavPath(guest.transform, route, speed, offset, null);
+                pos = guest.transform.position;
+                first = join + 1;
+            }
+        }
+
         // Cesta na mólo (posledný bod = guľka, kde sa čaká na loď).
-        for (int i = 0; i < path.Count; i++)
+        for (int i = first; i < path.Count; i++)
         {
             Vector3 next = i == path.Count - 1 ? path[i] : Offset(path, i, offset);
             yield return WalkSegment(guest.transform, pos, next, speed);

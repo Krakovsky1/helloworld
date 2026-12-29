@@ -247,6 +247,108 @@ public class LiveGameTests
         Assert.Contains("if (StayEndingSoon())", generator);
     }
 
+    // SCRUM-102: hostia chodia medzi budovami po mriežke ostrova a obchádzajú prekážky (žiadny clipping).
+    [Fact]
+    public void Guests_WalkAroundBuildings_ToBuildingOfTheirNeed()
+    {
+        // Rovný ostrov 6 x 4 m, uprostred budova (stena) od z = 0 po z = 3 m.
+        var grid = new WalkGrid(60, 40, 0.1f, 0f, 0f);
+        grid.AddGroundTriangle(0f, 1f, 0f, 6f, 1f, 0f, 6f, 1f, 4f);
+        grid.AddGroundTriangle(0f, 1f, 0f, 6f, 1f, 4f, 0f, 1f, 4f);
+        grid.FinishGround(0.06f);
+        Assert.InRange(grid.TopY, 0.99f, 1.01f);
+
+        // Budova 1 x 3 m (zvislé steny aj strecha), nízky kamienok (pod pásmom) prekážkou nie je.
+        AddBox(grid, 2.5f, 3.5f, 0f, 3f, 1f, 3f);
+        AddBox(grid, 1f, 1.2f, 3.4f, 3.6f, 1f, 1.03f);
+        grid.Finish(1);
+
+        Assert.False(grid.IsFree(2.5f, 1.5f));    // stena budovy
+        Assert.False(grid.IsFree(2.4f, 1.5f));    // rezerva pri stene
+        Assert.True(grid.IsFree(1.1f, 3.5f));     // kamienok neprekáža
+
+        var path = new List<WalkGrid.Point>();
+        Assert.True(grid.FindPath(1f, 1f, 5f, 1f, 0.6f, path));
+
+        // Cesta obchádza budovu (cez voľný pás pri z > 3) a žiadny úsek neprechádza budovou.
+        float maxZ = 0f;
+        for (int i = 1; i < path.Count; i++)
+        {
+            maxZ = Math.Max(maxZ, path[i].Z);
+            for (int k = 0; k <= 50; k++)
+            {
+                float t = k / 50f;
+                float x = path[i - 1].X + (path[i].X - path[i - 1].X) * t;
+                float z = path[i - 1].Z + (path[i].Z - path[i - 1].Z) * t;
+                Assert.False(x > 2.45f && x < 3.55f && z < 3.05f, "cesta prechádza budovou");
+            }
+        }
+        Assert.True(maxZ > 3f);
+
+        // Dĺžka cesty po mriežke (na odbočenie k budove) je dlhšia ako priama vzdialenosť.
+        var d = grid.Distances(1f, 1f, new List<WalkGrid.Point> { new WalkGrid.Point(5f, 1f), new WalkGrid.Point(50f, 50f) }, 0.6f);
+        Assert.True(d[0] > 4.5f && d[0] < 9f);
+        Assert.True(float.IsPositiveInfinity(d[1]));
+
+        // Chodník z kamienkov kúsok vedľa priamej cesty: hosť ide po ňom (krok po chodníku je lacnejší ako po tráve).
+        var field = new WalkGrid(60, 40, 0.1f, 0f, 0f);
+        field.AddGroundTriangle(0f, 1f, 0f, 6f, 1f, 0f, 6f, 1f, 4f);
+        field.AddGroundTriangle(0f, 1f, 0f, 6f, 1f, 4f, 0f, 1f, 4f);
+        field.FinishGround(0.06f);
+        field.AddPathTriangle(0.5f, 1.5f, 5.5f, 1.5f, 5.5f, 1.7f);
+        field.AddPathTriangle(0.5f, 1.5f, 5.5f, 1.7f, 0.5f, 1.7f);
+        field.Finish(1);
+        Assert.True(field.FindPath(1f, 1f, 5f, 1f, 0.6f, path));
+        for (int i = 1; i < path.Count - 1; i++)
+            Assert.InRange(path[i].Z, 1.3f, 1.9f);
+
+        // Zdroj: hosť ide do budovy podľa požiadavky, ostáva v nej a z poslednej budovy ide na loď.
+        string root = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", ".."));
+        string guests = Path.Combine(root, "Assets", "Scripts", "Guests");
+        string visits = File.ReadAllText(Path.Combine(guests, "GuestWaveManager.Visits.cs"));
+        Assert.Contains("string WantedBuilding(GameObject guest, string current)", visits);
+        Assert.Contains("if (current != null && candidates.Contains(current)) return current;", visits);
+        string waves = File.ReadAllText(Path.Combine(guests, "GuestWaveManager.cs"));
+        Assert.Contains("string target = FirstBuilding(guest) ?? hotelLabel;", waves);
+        // Prvá požiadavka vznikne (a zaberie kapacitu) až po príchode do budovy.
+        int arrive = waves.IndexOf("yield return ArriveAtBuilding(guest, visit, target, door, speed);", StringComparison.Ordinal);
+        int firstNeed = waves.IndexOf("needsGenerator.StartGenerating();", arrive, StringComparison.Ordinal);
+        Assert.True(arrive > 0 && firstNeed > arrive);
+
+        // Ďalšie požiadavky vznikajú až v budove, ktorá ich obsluhuje (dovtedy nezaberajú kapacitu).
+        string generatorSrc = File.ReadAllText(Path.Combine(guests, "GuestNeedsGenerator.cs"));
+        Assert.Contains("if (DeferUntilArrival)", generatorSrc);
+        Assert.Contains("CommitPendingHere(guest, visit);", visits);
+        Assert.Contains("StartVisits(guest, visit);", waves);
+        string departure = File.ReadAllText(Path.Combine(guests, "GuestWaveManager.Departure.cs"));
+        Assert.Contains("BestDepartureJoin(pos, path, landEnd, nav)", departure);
+        Assert.Contains("string fromBuilding = visit == null ? hotelLabel : (visit.Inside ? visit.Building : null);", departure);
+
+        // Malá kapacita: hosť, na ktorého nezostal zamestnanec, čaká viditeľne pred budovou.
+        Assert.Contains("bool MustWaitOutside(GameObject guest, string label)", visits);
+        Assert.Contains("yield return StepOutToWait(guest, visit);", visits);
+        Assert.Contains("yield return EnterFromWaiting(guest, visit);", visits);
+
+        // Trojuholníky ostrova musia byť čitateľné (Read/Write).
+        string meta = File.ReadAllText(Path.Combine(root, "Assets", "TropicalIsland_v2", "Island", "Island_Large.obj.meta"));
+        Assert.Contains("isReadable: 1", meta);
+    }
+
+    static void AddBox(WalkGrid g, float x0, float x1, float z0, float z1, float y0, float y1)
+    {
+        float[,] c = new float[8, 3];
+        for (int i = 0; i < 8; i++)
+        {
+            c[i, 0] = (i & 4) != 0 ? x1 : x0;
+            c[i, 1] = (i & 2) != 0 ? y1 : y0;
+            c[i, 2] = (i & 1) != 0 ? z1 : z0;
+        }
+        int[] t = { 0, 1, 3, 0, 3, 2, 4, 6, 7, 4, 7, 5, 0, 4, 5, 0, 5, 1, 2, 3, 7, 2, 7, 6, 0, 2, 6, 0, 6, 4, 1, 5, 7, 1, 7, 3 };
+        for (int i = 0; i < t.Length; i += 3)
+            g.AddObstacleTriangle(c[t[i], 0], c[t[i], 1], c[t[i], 2], c[t[i + 1], 0], c[t[i + 1], 1], c[t[i + 1], 2],
+                                  c[t[i + 2], 0], c[t[i + 2], 1], c[t[i + 2], 2], g.TopY + 0.06f, g.TopY + 1.1f);
+    }
+
     [Fact]
     public void FiveStarsWithoutPayment()
     {
