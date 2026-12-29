@@ -1,3 +1,4 @@
+
 using System;
 using System.Collections;
 using System.Globalization;
@@ -5,22 +6,20 @@ using System.Text.RegularExpressions;
 using UnityEngine;
 using UnityEngine.Networking;
 
-// FR-29: Dôveryhodný čas pre časovače stavby.
+// FR-29: Trusted time for construction timers.
 //
-// Prečo nie čas počítača (DateTime.Now)? Hráč by si posunul hodiny dopredu a stavba by bola hneď hotová.
-// Preto:
-//  1. Pri štarte (a potom každých pár minút / po návrate do hry) sa čas stiahne z internetu
-//     (časový server pre zónu Europe/Bratislava, záloha: hlavička "Date" veľkých serverov).
-//  2. Medzi synchronizáciami sa čas počíta z monotónnych hodín Unity (Time.realtimeSinceStartupAsDouble),
-//     ktoré zmena času v počítači neovplyvní.
-//  3. Kým sa čas zo servera nepodarí získať, časovače stoja ("Čakám na čas servera…").
-//     V editore sa po neúspešných pokusoch (offline) použije čas PC, aby sa dalo testovať - v builde nie.
-// Interne je všetko v UTC (unix sekundy); na zobrazenie sa čas prevádza do zóny Bratislava (CET / CEST).
-// Objekt sa vytvorí sám, v scéne netreba nič nastavovať.
+// Server time is used instead of the local PC clock to prevent
+// players from manipulating construction timers.
+//
+// Communication uses HTTPS only.
+// Unity's default TLS certificate validation is preserved.
+
 public class ServerClock : MonoBehaviour
 {
-    // Zdroje času v poradí, v akom sa skúšajú.
-    static readonly string WorldTimeApi = "https://worldtimeapi.org/api/timezone/Europe/Bratislava";
+    // Time sources in priority order.
+    static readonly string WorldTimeApi =
+        "https://worldtimeapi.org/api/timezone/Europe/Bratislava";
+
     static readonly string[] DateHeaderSources =
     {
         "https://www.google.com",
@@ -28,41 +27,73 @@ public class ServerClock : MonoBehaviour
         "https://www.microsoft.com",
     };
 
-    const int RequestTimeout = 6;           // s
-    const float RetryInterval = 10f;        // s, kým nie je čas zo servera
-    const float ResyncInterval = 600f;      // s, pravidelná kontrola
+    const int RequestTimeout = 6;
+    const float RetryInterval = 10f;
+    const float ResyncInterval = 600f;
     const int EditorFallbackAfterAttempts = 2;
 
     static ServerClock instance;
 
     static bool synced;
-    static double syncedUnix;               // čas servera (UTC, unix s) pri poslednej synchronizácii
-    static double syncedRealtime;           // monotónne hodiny v tej chvíli
+    static double syncedUnix;
+    static double syncedRealtime;
     static string source = "";
     static bool usingLocalFallback;
 
-    // Udalosť: prvá (alebo opätovná) úspešná synchronizácia.
     public static event Action Synced;
 
-    // Je k dispozícii dôveryhodný čas? Kým nie, časovače stavby stoja.
     public static bool IsSynced => synced;
 
-    // Aktuálny čas servera v UTC (unix sekundy). Platný len keď IsSynced.
-    public static double NowUnix => synced ? syncedUnix + (Time.realtimeSinceStartupAsDouble - syncedRealtime) : 0.0;
+    public static double NowUnix =>
+        synced
+            ? syncedUnix + (Time.realtimeSinceStartupAsDouble - syncedRealtime)
+            : 0.0;
 
-    // Aktuálny čas v Bratislave (na zobrazenie). Ak čas ešte nie je, vráti DateTime.MinValue.
-    public static DateTime BratislavaNow => synced ? ToBratislava(NowUnix) : DateTime.MinValue;
+    public static DateTime BratislavaNow =>
+        synced ? ToBratislava(NowUnix) : DateTime.MinValue;
 
-    // Odkiaľ je čas (pre logy / UI).
     public static string Source => source;
     public static bool UsingLocalFallback => usingLocalFallback;
 
-    // ------------------------------------------------------------------
+    // ============================================================
+    // NFR-18: SECURE HTTPS REQUEST CREATION
+    // ============================================================
+
+    /// <summary>
+    /// Creates an HTTPS-only request.
+    /// Uses Unity's default certificate validation.
+    /// TLS protocol negotiation is handled by Unity's networking backend.
+    /// </summary>
+    static UnityWebRequest CreateSecureRequest(string url, bool head = false)
+    {
+        if (!Uri.TryCreate(url, UriKind.Absolute, out Uri uri) ||
+            !string.Equals(
+                uri.Scheme,
+                Uri.UriSchemeHttps,
+                StringComparison.OrdinalIgnoreCase))
+        {
+            throw new InvalidOperationException(
+                "ServerClock: Only HTTPS connections are allowed. URL: " + url);
+        }
+
+        UnityWebRequest request = head
+            ? UnityWebRequest.Head(uri.AbsoluteUri)
+            : UnityWebRequest.Get(uri.AbsoluteUri);
+
+        // Preserve Unity's default certificate validation.
+        // Never bypass certificate validation.
+        request.certificateHandler = null;
+
+        return request;
+    }
+
+    // ============================================================
+    // INITIALIZATION
+    // ============================================================
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
     static void ResetStatics()
     {
-        // Projekt má vypnutý Domain Reload - statické hodnoty treba pri štarte Play módu vynulovať.
         instance = null;
         synced = false;
         syncedUnix = 0.0;
@@ -80,13 +111,14 @@ public class ServerClock : MonoBehaviour
 
     public static void EnsureExists()
     {
-        if (instance != null) return;
+        if (instance != null)
+            return;
+
         var go = new GameObject("ServerClock");
         DontDestroyOnLoad(go);
         instance = go.AddComponent<ServerClock>();
     }
 
-    // Vyžiada novú synchronizáciu hneď (napr. po návrate do hry).
     public static void RequestResync()
     {
         EnsureExists();
@@ -103,14 +135,19 @@ public class ServerClock : MonoBehaviour
 
     void OnApplicationFocus(bool focus)
     {
-        if (focus) resyncNow = true;
+        if (focus)
+            resyncNow = true;
     }
 
     void OnApplicationPause(bool paused)
     {
-        // Na mobile sa monotónne hodiny počas pauzy nemusia hýbať - po návrate čas overíme znova.
-        if (!paused) resyncNow = true;
+        if (!paused)
+            resyncNow = true;
     }
+
+    // ============================================================
+    // SYNCHRONIZATION LOOP
+    // ============================================================
 
     IEnumerator SyncLoop()
     {
@@ -118,9 +155,15 @@ public class ServerClock : MonoBehaviour
         {
             yield return TrySync();
 
-            float wait = synced && !usingLocalFallback ? ResyncInterval : RetryInterval;
+            float wait =
+                synced && !usingLocalFallback
+                    ? ResyncInterval
+                    : RetryInterval;
+
             float until = Time.realtimeSinceStartup + wait;
+
             resyncNow = false;
+
             while (Time.realtimeSinceStartup < until && !resyncNow)
                 yield return null;
         }
@@ -128,118 +171,202 @@ public class ServerClock : MonoBehaviour
 
     IEnumerator TrySync()
     {
-        // 1) Časový server pre Bratislavu (JSON s "unixtime")
+        // 1. Primary time server: WorldTimeAPI
+
         double sent = Time.realtimeSinceStartupAsDouble;
-        using (var request = UnityWebRequest.Get(WorldTimeApi))
+
+        using (var request = CreateSecureRequest(WorldTimeApi))
         {
             request.timeout = RequestTimeout;
+
             yield return request.SendWebRequest();
+
             if (request.result == UnityWebRequest.Result.Success &&
                 TryParseUnixTime(request.downloadHandler.text, out double unix))
             {
-                Apply(unix, sent, "worldtimeapi.org (Europe/Bratislava)");
+                Apply(
+                    unix,
+                    sent,
+                    "worldtimeapi.org (Europe/Bratislava)");
+
                 yield break;
             }
         }
 
-        // 2) Hlavička "Date" (UTC) z veľkých serverov
+        // 2. Fallback: HTTP Date response header over HTTPS
+
         foreach (var url in DateHeaderSources)
         {
             sent = Time.realtimeSinceStartupAsDouble;
-            using (var request = UnityWebRequest.Head(url))
+
+            using (var request = CreateSecureRequest(url, head: true))
             {
                 request.timeout = RequestTimeout;
+
                 yield return request.SendWebRequest();
-                // Aj odpoveď s chybovým kódom (napr. 403) má platnú hlavičku Date.
+
+                // Even an error response can contain a valid Date header.
                 string header = request.GetResponseHeader("Date");
+
                 if (!string.IsNullOrEmpty(header) &&
-                    DateTime.TryParse(header, CultureInfo.InvariantCulture,
-                                      DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal, out var date))
+                    DateTime.TryParse(
+                        header,
+                        CultureInfo.InvariantCulture,
+                        DateTimeStyles.AdjustToUniversal |
+                        DateTimeStyles.AssumeUniversal,
+                        out var date))
                 {
-                    double unix = (date - new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc)).TotalSeconds;
+                    double unix =
+                        (date - new DateTime(
+                            1970, 1, 1, 0, 0, 0, DateTimeKind.Utc))
+                        .TotalSeconds;
+
                     Apply(unix, sent, url);
+
                     yield break;
                 }
             }
         }
 
         failedAttempts++;
-        Debug.LogWarning("ServerClock: čas zo servera sa nepodarilo získať (pokus " + failedAttempts +
-                         "). Časovače stavby čakajú na pripojenie k internetu.");
+
+        Debug.LogWarning(
+            "ServerClock: Failed to obtain server time (attempt " +
+            failedAttempts +
+            "). Construction timers are waiting for an internet connection.");
 
 #if UNITY_EDITOR
-        // Len v editore: offline testovanie s časom PC. V hre (build) sa čas PC nikdy nepoužije.
-        if (!synced && failedAttempts >= EditorFallbackAfterAttempts)
+        // Local PC time is allowed only for offline Editor testing.
+        // It is never used as a fallback in the game build.
+
+        if (!synced &&
+            failedAttempts >= EditorFallbackAfterAttempts)
         {
-            double pcUnix = (DateTime.UtcNow - new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc)).TotalSeconds;
-            Apply(pcUnix, Time.realtimeSinceStartupAsDouble, "čas PC (len editor, offline)");
+            double pcUnix =
+                (DateTime.UtcNow -
+                 new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc))
+                .TotalSeconds;
+
+            Apply(
+                pcUnix,
+                Time.realtimeSinceStartupAsDouble,
+                "PC time (Editor only, offline)");
+
             usingLocalFallback = true;
-            Debug.LogWarning("ServerClock: EDITOR bez internetu - dočasne používam čas PC. V builde sa to nestane.");
+
+            Debug.LogWarning(
+                "ServerClock: EDITOR offline - temporarily using PC time. " +
+                "This fallback is not used in builds.");
         }
 #endif
     }
 
-    // Čas servera + polovica doby odozvy = čas v okamihu prijatia odpovede.
+    // ============================================================
+    // APPLY SERVER TIME
+    // ============================================================
+
     static void Apply(double serverUnix, double sentRealtime, string from)
     {
         double now = Time.realtimeSinceStartupAsDouble;
-        double latency = Math.Max(0.0, (now - sentRealtime) * 0.5);
+
+        double latency =
+            Math.Max(0.0, (now - sentRealtime) * 0.5);
+
         double serverNow = serverUnix + latency;
 
         if (synced && !usingLocalFallback)
         {
-            // Čas nikdy necúva (ochrana proti chybnej odpovedi) - menšie posuny dopredu sú v poriadku.
+            // Prevent server time from moving backwards.
             double current = NowUnix;
-            if (serverNow < current) serverNow = current;
+
+            if (serverNow < current)
+                serverNow = current;
         }
 
         bool first = !synced || usingLocalFallback;
+
         syncedUnix = serverNow;
         syncedRealtime = now;
         synced = true;
         usingLocalFallback = false;
         source = from;
-        if (instance != null) instance.failedAttempts = 0;
+
+        if (instance != null)
+            instance.failedAttempts = 0;
 
         if (first)
-            Debug.Log("ServerClock: čas zo servera " + from + " = " + ToBratislava(serverNow).ToString("dd.MM.yyyy HH:mm:ss") +
-                      " (Bratislava)");
+        {
+            Debug.Log(
+                "ServerClock: Server time synchronized from " +
+                from +
+                " = " +
+                ToBratislava(serverNow).ToString("dd.MM.yyyy HH:mm:ss") +
+                " (Bratislava)");
+        }
+
         Synced?.Invoke();
     }
 
-    static readonly Regex UnixTimeRegex = new Regex("\"unixtime\"\\s*:\\s*(\\d+)");
+    // ============================================================
+    // JSON TIME PARSING
+    // ============================================================
+
+    static readonly Regex UnixTimeRegex =
+        new Regex("\"unixtime\"\\s*:\\s*(\\d+)");
 
     static bool TryParseUnixTime(string json, out double unix)
     {
         unix = 0.0;
-        if (string.IsNullOrEmpty(json)) return false;
+
+        if (string.IsNullOrEmpty(json))
+            return false;
+
         var match = UnixTimeRegex.Match(json);
-        return match.Success && double.TryParse(match.Groups[1].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out unix);
+
+        return match.Success &&
+               double.TryParse(
+                   match.Groups[1].Value,
+                   NumberStyles.Integer,
+                   CultureInfo.InvariantCulture,
+                   out unix);
     }
 
-    // ------------------------------------------------------------------
-    // Zóna Bratislava: CET (UTC+1), v lete CEST (UTC+2).
-    // Letný čas v EÚ: od poslednej nedele v marci 01:00 UTC do poslednej nedele v októbri 01:00 UTC.
-    // Počítané ručne, aby to fungovalo rovnako na Windows, macOS, Androide aj iOS (bez databázy zón).
-    // ------------------------------------------------------------------
+    // ============================================================
+    // BRATISLAVA TIME ZONE
+    // ============================================================
 
     public static DateTime ToBratislava(double unix)
     {
-        var utc = new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc).AddSeconds(unix);
+        var utc = new DateTime(
+            1970, 1, 1, 0, 0, 0, DateTimeKind.Utc)
+            .AddSeconds(unix);
+
         int offset = IsEuSummerTime(utc) ? 2 : 1;
-        return DateTime.SpecifyKind(utc.AddHours(offset), DateTimeKind.Unspecified);
+
+        return DateTime.SpecifyKind(
+            utc.AddHours(offset),
+            DateTimeKind.Unspecified);
     }
 
     static bool IsEuSummerTime(DateTime utc)
     {
         var start = LastSunday(utc.Year, 3).AddHours(1);
         var end = LastSunday(utc.Year, 10).AddHours(1);
+
         return utc >= start && utc < end;
     }
 
     static DateTime LastSunday(int year, int month)
     {
-        var last = new DateTime(year, month, DateTime.DaysInMonth(year, month), 0, 0, 0, DateTimeKind.Utc);
+        var last = new DateTime(
+            year,
+            month,
+            DateTime.DaysInMonth(year, month),
+            0,
+            0,
+            0,
+            DateTimeKind.Utc);
+
         return last.AddDays(-(int)last.DayOfWeek);
     }
 }
